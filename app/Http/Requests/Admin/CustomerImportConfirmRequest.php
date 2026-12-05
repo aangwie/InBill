@@ -2,6 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\TenantContext;
+use Illuminate\Validation\Rule;
+
 /**
  * Validasi langkah 2 wizard impor: baris yang dicentang pada pratinjau.
  */
@@ -15,6 +18,11 @@ class CustomerImportConfirmRequest extends CustomerImportPreviewRequest
         return array_merge(parent::rules(), [
             'selected' => ['required', 'array', 'min:1'],
             'selected.*' => ['string', 'max:150'],
+            'package_id' => [
+                'nullable', 'integer',
+                Rule::exists('packages', 'id')
+                    ->where(fn ($query) => $query->where('tenant_id', app(TenantContext::class)->id())),
+            ],
         ]);
     }
 

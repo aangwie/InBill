@@ -35,13 +35,13 @@
                 <table class="table-base">
                     <thead>
                         <tr>
-                            <th>Pengguna</th>
+                            <x-th-sort column="name" label="Pengguna" />
                             @if (auth()->user()->isSuperAdmin())
                                 <th>Mitra</th>
                             @endif
-                            <th>Peran</th>
-                            <th>Status</th>
-                            <th>Login Terakhir</th>
+                            <x-th-sort column="role" label="Peran" />
+                            <x-th-sort column="is_active" label="Status" />
+                            <x-th-sort column="last_login_at" label="Login Terakhir" />
                         </tr>
                     </thead>
                     <tbody>
@@ -89,8 +89,8 @@
                     </tbody>
                 </table>
             </div>
-        </div>
 
-        {{ $users->links() }}
+            <x-datatable-footer :paginator="$users" :per-page="$perPage" :per-page-options="$perPageOptions" />
+        </div>
     </div>
 @endsection

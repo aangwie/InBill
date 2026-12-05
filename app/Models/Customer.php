@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -65,6 +66,7 @@ class Customer extends Model
     protected $fillable = [
         'tenant_id',
         'router_id',
+        'package_id',
         'internet_number',
         'name',
         'whatsapp',
@@ -104,6 +106,51 @@ class Customer extends Model
             if ($customer->whatsapp !== null) {
                 $customer->whatsapp = static::normalizeWhatsapp($customer->whatsapp);
             }
+
+            /*
+             * Sinkronkan harga & nama paket setiap kali paket diterapkan
+             * (package_id berubah). Harga paket adalah sumber kebenaran,
+             * sehingga tagihan bulanan otomatis memakai harga yang benar.
+             * Perubahan manual pada pelanggan yang paketnya tidak berubah
+             * tetap dipertahankan.
+             */
+            if ($customer->isDirty('package_id') && $customer->package_id !== null) {
+                $package = Package::query()
+                    ->forTenant((int) $customer->tenant_id)
+                    ->find($customer->package_id);
+
+                if ($package !== null) {
+                    $customer->package_name = $package->name;
+                    $customer->monthly_fee = $package->monthly_fee;
+                }
+            }
+        });
+
+        /*
+        |----------------------------------------------------------------------
+        | Hapus berantai (cascade) saat pelanggan dihapus
+        |----------------------------------------------------------------------
+        | Data pelanggan adalah induk dari tagihan (termasuk tunggakan) dan
+        | riwayat pembayaran. Menghapus pelanggan tanpa membersihkan turunannya
+        | akan meninggalkan data yatim yang mengacaukan laporan keuangan, jadi
+        | seluruh turunannya dihapus otomatis di sini.
+        |
+        | Catatan: bila pelanggan di-soft delete, turunannya juga di-soft delete
+        | sehingga masih dapat dipulihkan. Bila di-force delete (hapus permanen),
+        | turunannya ikut terhapus permanen.
+        */
+        static::deleting(function (self $customer): void {
+            $force = method_exists($customer, 'isForceDeleting') && $customer->isForceDeleting();
+
+            // Pembayaran lebih dulu agar tidak ada referensi ke invoice yang hilang.
+            $customer->payments()->get()->each(function (Payment $payment) use ($force): void {
+                $force ? $payment->forceDelete() : $payment->delete();
+            });
+
+            // Tagihan + tunggakan (tunggakan tersimpan sebagai invoice terbuka).
+            $customer->invoices()->get()->each(function (Invoice $invoice) use ($force): void {
+                $force ? $invoice->forceDelete() : $invoice->delete();
+            });
         });
     }
 
@@ -121,6 +168,52 @@ class Customer extends Model
     public function router(): BelongsTo
     {
         return $this->belongsTo(Router::class);
+    }
+
+    /**
+     * Paket internet yang dipakai pelanggan.
+     *
+     * @return BelongsTo<Package, $this>
+     */
+    public function package(): BelongsTo
+    {
+        return $this->belongsTo(Package::class);
+    }
+
+    /**
+     * Terapkan paket internet: menyalin nama & harga paket ke pelanggan.
+     */
+    public function applyPackage(Package $package, bool $save = true): self
+    {
+        $this->package_id = $package->getKey();
+        $this->package_name = $package->name;
+        $this->monthly_fee = $package->monthly_fee;
+
+        if ($save) {
+            $this->save();
+        }
+
+        return $this;
+    }
+
+    /**
+     * Seluruh tagihan pelanggan ini.
+     *
+     * @return HasMany<Invoice, $this>
+     */
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class);
+    }
+
+    /**
+     * Seluruh riwayat pembayaran pelanggan ini.
+     *
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 
     public function scopeActive(Builder $query): Builder

@@ -72,14 +72,45 @@
                 </a>
             @endcan
 
-            <span class="nav-link cursor-not-allowed opacity-60" title="Segera hadir">
-                <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round"
-                          d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
-                </svg>
-                Tunggakan
-                <span class="badge-danger ml-auto">Soon</span>
-            </span>
+            @can('packages.view')
+                <a href="{{ route('admin.packages.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.packages.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>
+                    </svg>
+                    Paket Internet
+                </a>
+            @endcan
+
+            @can('invoices.view')
+                <a href="{{ route('admin.invoices.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.invoices.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5A3.375 3.375 0 0 0 10.125 2.25H8.25M6 21h12a1.5 1.5 0 0 0 1.5-1.5V6.75A1.5 1.5 0 0 0 18 5.25H6A1.5 1.5 0 0 0 4.5 6.75v12.75A1.5 1.5 0 0 0 6 21Z"/>
+                    </svg>
+                    Tagihan
+                </a>
+
+                <a href="{{ route('admin.arrears.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.arrears.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M12 9v3.75m0 3.75h.008M10.34 3.94 2.7 17.06A1.5 1.5 0 0 0 4 19.5h16a1.5 1.5 0 0 0 1.3-2.44L13.66 3.94a1.5 1.5 0 0 0-2.6 0Z"/>
+                    </svg>
+                    Tunggakan
+                </a>
+
+                <a href="{{ route('admin.payments.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.payments.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 0 0 2.25-2.25V6.75A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25v10.5A2.25 2.25 0 0 0 4.5 19.5Z"/>
+                    </svg>
+                    Pembayaran
+                </a>
+            @endcan
 
             @can('routers.view')
                 <a href="{{ route('admin.routers.index') }}"
@@ -91,6 +122,47 @@
                     Router MikroTik
                 </a>
             @endcan
+
+            {{-- Klaim dana gateway: admin mengajukan, superadmin meninjau --}}
+            @can('settlements.view')
+                @unless ($currentUser?->isSuperAdmin())
+                    <p class="px-3 pt-5 pb-1 text-[11px] font-semibold tracking-widest text-ink-muted uppercase">Klaim Dana</p>
+
+                    <a href="{{ route('admin.claims.index') }}"
+                       class="nav-link {{ request()->routeIs('admin.claims.*') ? 'nav-link-active' : '' }}">
+                        <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                  d="M9 12h6m-6 3.75h6M9 8.25h6M6.75 3h10.5a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5H6.75a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 6.75 3Z"/>
+                        </svg>
+                        Klaim ke Super Admin
+                    </a>
+                @endunless
+            @endcan
+
+            @if ($currentUser?->isSuperAdmin())
+                <a href="{{ route('admin.settlements.review.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.settlements.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
+                    </svg>
+                    Klaim Mitra
+                </a>
+            @endif
+
+            {{-- Pengaturan platform (Super Admin) --}}
+            @if ($currentUser?->isSuperAdmin())
+                <p class="px-3 pt-5 pb-1 text-[11px] font-semibold tracking-widest text-ink-muted uppercase">Platform</p>
+
+                <a href="{{ route('admin.settings.gateway.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.settings.gateway.*') ? 'nav-link-active' : '' }}">
+                    <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/>
+                    </svg>
+                    Payment Gateway
+                </a>
+            @endif
         </nav>
 
         <div class="border-t border-line px-3 py-4">
@@ -140,6 +212,21 @@
         </header>
 
         <main class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+            @if (session('csrf_expired'))
+                <div class="mb-5 flex items-start gap-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-ink"
+                     role="alert">
+                    <svg class="mt-0.5 size-5 shrink-0 text-accent" fill="none" viewBox="0 0 24 24"
+                         stroke-width="1.8" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M12 9v3.75m0 3.75h.008M10.34 3.94 2.7 17.06A1.5 1.5 0 0 0 4 19.5h16a1.5 1.5 0 0 0 1.3-2.44L13.66 3.94a1.5 1.5 0 0 0-2.6 0Z"/>
+                    </svg>
+                    <div>
+                        <p class="font-semibold text-ink">Sesi berakhir (419)</p>
+                        <p class="mt-0.5 text-xs leading-relaxed text-ink-muted">{{ session('csrf_expired') }}</p>
+                    </div>
+                </div>
+            @endif
+
             @if (session('status'))
                 <div class="mb-5 flex items-start gap-3 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success">
                     <svg class="mt-0.5 size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">

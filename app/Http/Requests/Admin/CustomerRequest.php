@@ -37,6 +37,10 @@ class CustomerRequest extends FormRequest
             'monthly_fee' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'status' => ['required', Rule::in(array_keys(Customer::STATUSES))],
             'mikrotik_service_type' => ['required', Rule::in(array_keys(Customer::SERVICE_TYPES))],
+            'package_id' => [
+                'nullable', 'integer',
+                Rule::exists('packages', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
+            ],
             'router_id' => [
                 'nullable', 'integer',
                 Rule::exists('routers', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
@@ -76,6 +80,7 @@ class CustomerRequest extends FormRequest
             'name' => 'nama pelanggan',
             'whatsapp' => 'nomor WhatsApp',
             'package_name' => 'paket',
+            'package_id' => 'paket internet',
             'monthly_fee' => 'biaya bulanan',
             'status' => 'status',
             'mikrotik_service_type' => 'tipe layanan',

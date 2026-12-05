@@ -4,6 +4,7 @@ namespace App\Services\MikroTik;
 
 use App\Exceptions\MikroTikException;
 use App\Models\Customer;
+use App\Models\Package;
 use App\Models\Router;
 use App\Support\TenantContext;
 use Illuminate\Support\Str;
@@ -38,6 +39,7 @@ class CustomerImportService
     {
         $rows = $this->fetchRows($router, $options);
         $existing = $this->existingNumbers((int) $router->tenant_id);
+        $packageMap = $this->packageMap((int) $router->tenant_id);
         $seenInBatch = [];
         $preview = [];
 
@@ -57,11 +59,19 @@ class CustomerImportService
 
             $seenInBatch[$normalized] = true;
 
+            // Cocokkan paket dari profil RouterOS (mis. profile "10M").
+            $matched = $row->profile !== null
+                ? ($packageMap[Str::lower(trim($row->profile))] ?? null)
+                : null;
+
             $preview[] = $row->toArray() + [
                 'is_duplicate' => $isDuplicate,
                 'duplicate_reason' => $reason,
                 'existing_customer_id' => $existingId,
                 'is_selectable' => ! $isDuplicate,
+                'package_match_id' => $matched?->getKey(),
+                'package_match_name' => $matched?->name,
+                'package_match_fee' => $matched !== null ? (float) $matched->monthly_fee : null,
             ];
         }
 
@@ -69,14 +79,38 @@ class CustomerImportService
     }
 
     /**
+     * Peta profil RouterOS (huruf kecil) → paket mitra.
+     *
+     * @return array<string, Package>
+     */
+    protected function packageMap(int $tenantId): array
+    {
+        return Package::query()
+            ->forTenant($tenantId)
+            ->get()
+            ->mapWithKeys(function (Package $package): array {
+                $key = $package->profileKey();
+
+                return $key === null ? [] : [$key => $package];
+            })
+            ->all();
+    }
+
+    /**
      * Simpan baris yang dipilih pada tahap pratinjau.
      *
      * @param  list<string>  $selectedKeys  kunci baris (serviceType:mikrotikId)
+     * @param  Package|null  $package  paket default untuk semua baris; bila null
+     *                                 paket dicocokkan dari profil RouterOS
      *
      * @throws MikroTikException
      */
-    public function import(Router $router, ImportOptions $options, array $selectedKeys): ImportResult
-    {
+    public function import(
+        Router $router,
+        ImportOptions $options,
+        array $selectedKeys,
+        ?Package $package = null,
+    ): ImportResult {
         $selectedKeys = array_values(array_unique(array_filter(
             array_map('strval', $selectedKeys),
             fn (string $key): bool => $key !== ''
@@ -86,14 +120,16 @@ class CustomerImportService
             return new ImportResult(messages: ['Tidak ada pelanggan yang dipilih untuk diimpor.']);
         }
 
-        return $this->context->run($router->tenant_id, function () use ($router, $options, $selectedKeys): ImportResult {
+        return $this->context->run($router->tenant_id, function () use ($router, $options, $selectedKeys, $package): ImportResult {
             $rows = $this->fetchRows($router, $options);
             $selected = array_flip($selectedKeys);
             $existing = $this->existingNumbers((int) $router->tenant_id);
+            $packageMap = $this->packageMap((int) $router->tenant_id);
 
             $created = 0;
             $skipped = 0;
             $failed = 0;
+            $priced = 0;
             $messages = [];
 
             foreach ($rows as $row) {
@@ -119,12 +155,27 @@ class CustomerImportService
                         $row->toCustomerAttributes((int) $router->getKey(), (int) $router->tenant_id)
                     );
 
+                    // Paket default dari admin diutamakan; bila tidak dipilih,
+                    // cocokkan otomatis lewat profil RouterOS (mis. "10M").
+                    $applied = $package ?? ($row->profile !== null
+                        ? ($packageMap[Str::lower(trim($row->profile))] ?? null)
+                        : null);
+
+                    if ($applied !== null) {
+                        $customer->applyPackage($applied);
+                        $priced++;
+                    }
+
                     $existing[$normalized] = $customer->getKey();
                     $created++;
                 } catch (Throwable $e) {
                     $failed++;
                     $messages[] = sprintf('%s gagal disimpan: %s', $row->internetNumber, $e->getMessage());
                 }
+            }
+
+            if ($created > 0 && $priced === 0) {
+                $messages[] = 'Harga paket belum diterapkan. Pilih pelanggan di menu Pelanggan lalu gunakan aksi "Terapkan Paket".';
             }
 
             return new ImportResult($created, $skipped, $failed, $messages);

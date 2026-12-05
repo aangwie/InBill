@@ -6,17 +6,17 @@
 
 @section('content')
     <div class="space-y-6">
-        {{-- Modul tagihan belum aktif: angka finansial masih 0 --}}
-        <div class="flex items-start gap-3 rounded-xl border border-accent/25 bg-accent-soft px-4 py-3 text-sm text-ink">
-            <svg class="mt-0.5 size-5 shrink-0 text-accent" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                      d="M11.25 11.25 12 21m0-9.75h.008M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/>
+        {{-- Status modul --}}
+        <div class="flex items-start gap-3 rounded-xl border border-success/25 bg-success-soft px-4 py-3 text-sm text-ink">
+            <svg class="mt-0.5 size-5 shrink-0 text-success" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
             </svg>
             <p>
-                <span class="font-semibold">Master data pelanggan &amp; MikroTik aktif.</span>
-                Data pelanggan sudah terisi dari impor router. Modul tagihan, tunggakan, dan
-                payment gateway belum dihubungkan — angka finansial di bawah masih
-                <span class="font-semibold">0</span> dan akan terisi otomatis setelah modul tersebut dibuat.
+                <span class="font-semibold">Engine tagihan aktif.</span>
+                Tagihan dibuat otomatis oleh scheduler setiap tanggal
+                <span class="font-semibold">{{ $tenant?->billingDueDay() ?? \App\Models\Tenant::DEFAULT_BILLING_DUE_DAY }}</span>
+                dan tunggakan bulan sebelumnya ikut diakumulasikan ke tagihan berikutnya.
+                Angka di bawah diambil langsung dari tabel <span class="font-mono">invoices</span>.
             </p>
         </div>
 
@@ -156,13 +156,14 @@
                         Rp {{ number_format((int) $billing['revenue_this_month'], 0, ',', '.') }}
                     </p>
                     <p class="mt-1 text-xs text-ink-muted">
-                        Bulan ini &middot; {{ $billing['paid_customers'] }} pelanggan lunas
+                        {{ $billing['period_label'] }} &middot; {{ $billing['paid_customers'] }}
+                        dari {{ $billing['invoices_this_month'] }} tagihan lunas
                     </p>
                 </div>
 
                 <div class="card-overdue p-5">
                     <div class="flex items-start justify-between gap-3">
-                        <p class="text-xs font-semibold tracking-wide text-white/85 uppercase">Tagihan Jatuh Tempo</p>
+                        <p class="text-xs font-semibold tracking-wide text-white/85 uppercase">Belum Bayar</p>
                         <span class="flex size-9 items-center justify-center rounded-xl bg-white/20 text-white">
                             <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="1.7" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round"
@@ -173,19 +174,24 @@
                     <p class="mt-4 text-2xl font-bold tracking-tight text-white">
                         Rp {{ number_format((int) $billing['due_this_month'], 0, ',', '.') }}
                     </p>
-                    <p class="mt-1 text-xs text-white/85">Perlu ditagih sebelum akhir bulan</p>
+                    <p class="mt-1 text-xs text-white/85">
+                        {{ $billing['unpaid_customers'] }} pelanggan menunggu pembayaran
+                    </p>
                 </div>
 
                 <div class="card border-l-4 border-l-primary p-5">
                     <div class="flex items-start justify-between gap-3">
                         <p class="text-xs font-semibold tracking-wide text-ink-muted uppercase">Tunggakan</p>
-                        <span class="badge-danger">Kritis</span>
+                        <span class="badge-danger">{{ $billing['overdue_customers'] }} lewat</span>
                     </div>
                     <p class="mt-4 text-2xl font-bold tracking-tight text-primary">
                         Rp {{ number_format((int) $billing['arrears_total'], 0, ',', '.') }}
                     </p>
                     <p class="mt-1 text-xs text-ink-muted">
-                        {{ $billing['isolated_customers'] }} pelanggan terisolir
+                        {{ $billing['isolated_customers'] }} pelanggan terisolir &middot;
+                        <a href="{{ route('admin.arrears.index') }}" class="font-semibold text-primary hover:underline">
+                            rincian
+                        </a>
                     </p>
                 </div>
 
@@ -221,17 +227,17 @@
                 </div>
 
                 <div class="mt-4 flex flex-wrap items-center gap-3">
-                    <a href="{{ route('admin.customers.import') }}" class="btn-accent">
+                    <a href="{{ route('admin.invoices.index') }}" class="btn-accent">
+                        Buat / Lihat Tagihan
+                    </a>
+                    <a href="{{ route('admin.arrears.index') }}" class="btn-outline-primary">
+                        Laporan Tunggakan
+                    </a>
+                    <a href="{{ route('admin.customers.import') }}" class="btn-ghost">
                         Sinkronisasi MikroTik
                     </a>
                     <button type="button" class="btn-primary" disabled title="Integrasi payment gateway belum aktif">
                         Bayar via Payment Gateway
-                    </button>
-                    <button type="button" class="btn-outline-primary" disabled title="Modul pembayaran belum aktif">
-                        Bayar Tunai (Manual)
-                    </button>
-                    <button type="button" class="btn-ghost" disabled title="Modul tagihan belum aktif">
-                        Buat Tagihan Manual
                     </button>
                 </div>
             </div>

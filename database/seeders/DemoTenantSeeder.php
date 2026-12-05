@@ -26,6 +26,7 @@ class DemoTenantSeeder extends Seeder
                 'customer_quota' => 250,
                 'subscription_ends_at' => now()->addYear(),
                 'is_active' => true,
+                'settings' => ['billing_due_day' => 5, 'currency' => 'IDR'],
             ]
         );
 
@@ -42,6 +43,7 @@ class DemoTenantSeeder extends Seeder
                 'customer_quota' => 100,
                 'trial_ends_at' => now()->addDays(14),
                 'is_active' => true,
+                'settings' => ['billing_due_day' => 1, 'currency' => 'IDR'],
             ]
         );
 

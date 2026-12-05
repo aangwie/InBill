@@ -2,14 +2,17 @@
 
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\IdentifyTenant;
+use App\Http\Responses\CsrfTokenMismatchResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Session\TokenMismatchException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -46,4 +49,23 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson()
         );
+
+        /*
+        |----------------------------------------------------------------------
+        | Penanganan 419 "Page Expired" (CSRF / sesi kedaluwarsa)
+        |----------------------------------------------------------------------
+        | Ditangani terpusat agar pengguna tidak pernah melihat halaman error
+        | mentah: form dikembalikan dengan pesan ramah, sedangkan permintaan
+        | JSON/AJAX menerima 419 + flag "refresh" untuk memperbarui token.
+        */
+        $exceptions->render(function (TokenMismatchException $e, Request $request) {
+            return app(CsrfTokenMismatchResponse::class)($request);
+        });
+
+        // Menangkap juga abort(419) yang dipicu manual di luar middleware CSRF.
+        $exceptions->render(function (HttpException $e, Request $request) {
+            return $e->getStatusCode() === CsrfTokenMismatchResponse::STATUS
+                ? app(CsrfTokenMismatchResponse::class)($request)
+                : null;
+        });
     })->create();

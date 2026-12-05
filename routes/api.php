@@ -2,8 +2,22 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\InvoiceController;
+use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\PaymentWebhookController;
 use App\Http\Controllers\Api\RouterController;
 use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| Webhook Payment Gateway (publik)
+|--------------------------------------------------------------------------
+| Tidak memakai auth:sanctum karena dipanggil server Midtrans/Xendit.
+| Keamanan: verifikasi signature (Midtrans) & x-callback-token (Xendit).
+*/
+Route::post('webhooks/{provider}', [PaymentWebhookController::class, 'handle'])
+    ->middleware('throttle:120,1')
+    ->name('api.webhooks.handle');
 
 /*
 |--------------------------------------------------------------------------
@@ -63,4 +77,45 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::put('customers/{customer}', [CustomerController::class, 'update'])->name('api.customers.update');
         Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('api.customers.destroy');
     });
+
+    /*
+    |----------------------------------------------------------------------
+    | Tagihan & tunggakan
+    |----------------------------------------------------------------------
+    */
+    Route::middleware('permission:invoices.view')->group(function (): void {
+        Route::get('invoices', [InvoiceController::class, 'index'])->name('api.invoices.index');
+        Route::get('arrears', [InvoiceController::class, 'arrears'])->name('api.arrears.index');
+    });
+
+    Route::post('invoices/generate', [InvoiceController::class, 'generate'])
+        ->middleware('permission:invoices.manage')
+        ->name('api.invoices.generate');
+
+    Route::post('invoices/{invoice}/pay', [InvoiceController::class, 'pay'])
+        ->middleware('permission:payments.manage')
+        ->name('api.invoices.pay');
+
+    Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])
+        ->middleware('permission:invoices.view')
+        ->name('api.invoices.show');
+
+    /*
+    |----------------------------------------------------------------------
+    | Kas masuk: tunai, transfer manual, payment gateway
+    |----------------------------------------------------------------------
+    */
+    Route::middleware('permission:payments.view')->group(function (): void {
+        Route::get('payments', [PaymentController::class, 'index'])->name('api.payments.index');
+        Route::get('payments/{payment}', [PaymentController::class, 'show'])->name('api.payments.show');
+        Route::get('payment-channels', [PaymentController::class, 'channels'])->name('api.payments.channels');
+    });
+
+    Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store'])
+        ->middleware('permission:payments.manage')
+        ->name('api.payments.store');
+
+    Route::post('invoices/{invoice}/charge', [PaymentController::class, 'charge'])
+        ->middleware('permission:payments.gateway')
+        ->name('api.payments.charge');
 });

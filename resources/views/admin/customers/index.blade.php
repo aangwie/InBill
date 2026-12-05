@@ -84,38 +84,92 @@
                 </div>
             </form>
 
-            <div class="overflow-x-auto">
-                <table class="table-base">
-                    <thead>
-                        <tr>
-                            <th>Pelanggan</th>
-                            <th>Nomor Internet</th>
-                            <th>Tipe</th>
-                            <th>Paket</th>
-                            <th>Router</th>
-                            <th>Status</th>
-                            @if ($canManage)
-                                <th class="text-right">Aksi</th>
-                            @endif
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($customers as $customer)
-                            @php
-                                $statusClass = match ($customer->status) {
-                                    'active' => 'badge-success',
-                                    'isolated' => 'badge-danger',
-                                    'inactive' => 'badge-warning',
-                                    default => 'badge-neutral',
-                                };
-                                $serviceClass = match ($customer->mikrotik_service_type) {
-                                    'ppp' => 'badge-warning',
-                                    'hotspot' => 'badge-neutral',
-                                    default => 'badge-neutral',
-                                };
-                            @endphp
+            <div @if ($canManage)
+                     data-datatable-bulk
+                     data-action="{{ route('admin.customers.bulk') }}"
+                     data-confirm="Hapus pelanggan yang dipilih? Seluruh tagihan, tunggakan, dan riwayat pembayarannya ikut terhapus."
+                 @endif>
+
+                @if ($canManage)
+                    <x-datatable-bulkbar :total="$customers->total()" label="Hapus Pelanggan" />
+                @endif
+
+                @if ($canManage && $packages->isNotEmpty())
+                    {{--
+                        Aksi massal kedua: terapkan paket (nama + harga) ke pelanggan
+                        yang dicentang. Berguna setelah impor dari MikroTik karena
+                        baris hasil impor belum memiliki harga.
+                    --}}
+                    <form method="POST" action="{{ route('admin.customers.apply-package') }}" data-bulk-form
+                          class="flex flex-col gap-2 border-b border-line bg-accent-soft/40 px-5 py-3 sm:flex-row sm:items-center sm:justify-end">
+                        @csrf
+                        <label for="bulk_package_id" class="text-xs font-medium text-ink">
+                            Terapkan paket ke pelanggan terpilih:
+                        </label>
+                        <select id="bulk_package_id" name="package_id" class="field-input sm:w-72">
+                            @foreach ($packages as $package)
+                                <option value="{{ $package->getKey() }}">{{ $package->label() }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="btn-accent !px-3 !py-1.5 text-xs">Terapkan Paket</button>
+                    </form>
+                @elseif ($canManage)
+                    <div class="border-b border-line bg-canvas/60 px-5 py-3 text-xs text-ink-muted">
+                        Belum ada paket aktif.
+                        <a href="{{ route('admin.packages.create') }}" class="font-semibold text-accent hover:underline">
+                            Buat paket internet
+                        </a>
+                        untuk dapat menerapkan harga ke pelanggan.
+                    </div>
+                @endif
+
+                <div class="overflow-x-auto">
+                    <table class="table-base">
+                        <thead>
                             <tr>
-                                <td>
+                                @if ($canManage)
+                                    <th class="w-10">
+                                        <input type="checkbox" data-check-all
+                                               class="size-4 rounded border-line text-accent focus:ring-accent"
+                                               aria-label="Pilih semua">
+                                    </th>
+                                @endif
+                                <x-th-sort column="name" label="Pelanggan" />
+                                <x-th-sort column="internet_number" label="Nomor Internet" />
+                                <x-th-sort column="mikrotik_service_type" label="Tipe" />
+                                <x-th-sort column="monthly_fee" label="Paket" />
+                                <th>Router</th>
+                                <x-th-sort column="status" label="Status" />
+                                @if ($canManage)
+                                    <th class="text-right">Aksi</th>
+                                @endif
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($customers as $customer)
+                                @php
+                                    $statusClass = match ($customer->status) {
+                                        'active' => 'badge-success',
+                                        'isolated' => 'badge-danger',
+                                        'inactive' => 'badge-warning',
+                                        default => 'badge-neutral',
+                                    };
+                                    $serviceClass = match ($customer->mikrotik_service_type) {
+                                        'ppp' => 'badge-warning',
+                                        'hotspot' => 'badge-neutral',
+                                        default => 'badge-neutral',
+                                    };
+                                @endphp
+                                <tr>
+                                    @if ($canManage)
+                                        <td>
+                                            <input type="checkbox" name="ids[]" value="{{ $customer->getKey() }}"
+                                                   data-row-check
+                                                   class="size-4 rounded border-line text-accent focus:ring-accent"
+                                                   aria-label="Pilih {{ $customer->name }}">
+                                        </td>
+                                    @endif
+                                    <td>
                                     <div class="flex items-center gap-3">
                                         <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary">
                                             {{ $customer->initials() }}
@@ -170,11 +224,12 @@
                             </tr>
                         @endforelse
                     </tbody>
-                </table>
+                    </table>
+                </div>
             </div>
-        </div>
 
-        {{ $customers->links() }}
+            <x-datatable-footer :paginator="$customers" :per-page="$perPage" :per-page-options="$perPageOptions" />
+        </div>
     </div>
 @endsection
 

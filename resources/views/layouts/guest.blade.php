@@ -63,6 +63,21 @@
                 </div>
             </div>
 
+            @if (session('csrf_expired'))
+                <div class="mb-5 flex items-start gap-3 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm text-ink"
+                     role="alert">
+                    <svg class="mt-0.5 size-5 shrink-0 text-accent" fill="none" viewBox="0 0 24 24"
+                         stroke-width="1.8" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M12 9v3.75m0 3.75h.008M10.34 3.94 2.7 17.06A1.5 1.5 0 0 0 4 19.5h16a1.5 1.5 0 0 0 1.3-2.44L13.66 3.94a1.5 1.5 0 0 0-2.6 0Z"/>
+                    </svg>
+                    <div>
+                        <p class="font-semibold text-ink">Sesi berakhir (419)</p>
+                        <p class="mt-0.5 text-xs leading-relaxed text-ink-muted">{{ session('csrf_expired') }}</p>
+                    </div>
+                </div>
+            @endif
+
             @yield('content')
         </div>
     </section>

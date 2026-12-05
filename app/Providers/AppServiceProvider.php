@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\User;
 use App\Services\MikroTik\MikroTikGateway;
 use App\Services\MikroTik\RouterOsGateway;
+use App\Services\Payments\GatewayManager;
 use App\Support\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -27,6 +28,10 @@ class AppServiceProvider extends ServiceProvider
         // Satu-satunya titik pembuatan client MikroTik; pada pengujian diganti
         // gateway palsu sehingga tidak ada koneksi TCP ke perangkat asli.
         $this->app->bind(MikroTikGateway::class, RouterOsGateway::class);
+
+        // Singleton agar override gateway pada pengujian berlaku untuk seluruh
+        // pemanggilan PaymentService dalam satu siklus request.
+        $this->app->singleton(GatewayManager::class);
     }
 
     /**

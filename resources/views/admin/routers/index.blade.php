@@ -25,35 +25,66 @@
                 <div>
                     <h3 class="card-title">Daftar Router</h3>
                     <p class="mt-1 text-xs text-ink-muted">
-                        {{ $routers->count() }} perangkat terdaftar &middot;
+                        {{ $routers->total() }} perangkat terdaftar &middot;
                         kredensial API tersimpan terenkripsi
                     </p>
                 </div>
 
-                @if ($canManage)
-                    <a href="{{ route('admin.routers.create') }}" class="btn-accent">+ Tambah Router</a>
-                @endif
+                <div class="flex flex-wrap items-center gap-2">
+                    <form method="GET" action="{{ route('admin.routers.index') }}" class="flex gap-2">
+                        <input type="search" name="search" value="{{ $search }}" class="field-input sm:w-56"
+                               placeholder="Cari nama / host / user API">
+                        <button type="submit" class="btn-ghost !px-3">Cari</button>
+                    </form>
+
+                    @if ($canManage)
+                        <a href="{{ route('admin.routers.create') }}" class="btn-accent">+ Tambah Router</a>
+                    @endif
+                </div>
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="table-base">
-                    <thead>
-                        <tr>
-                            <th>Router</th>
-                            @unless ($canManage)
-                                <th>Mitra</th>
-                            @endunless
-                            <th>Endpoint API</th>
-                            <th class="text-right">Pelanggan</th>
-                            <th>Status</th>
-                            <th>Sinkron Terakhir</th>
-                            <th class="text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($routers as $router)
+            <div data-datatable-bulk
+                 data-action="{{ route('admin.routers.bulk') }}"
+                 data-confirm="Hapus router yang dipilih? Data pelanggan tetap tersimpan.">
+
+                @if ($canManage)
+                    <x-datatable-bulkbar :total="$routers->total()" label="Hapus Router" />
+                @endif
+
+                <div class="overflow-x-auto">
+                    <table class="table-base">
+                        <thead>
                             <tr>
-                                <td>
+                                @if ($canManage)
+                                    <th class="w-10">
+                                        <input type="checkbox" data-check-all
+                                               class="size-4 rounded border-line text-accent focus:ring-accent"
+                                               aria-label="Pilih semua">
+                                    </th>
+                                @endif
+                                <x-th-sort column="name" label="Router" />
+                                @unless ($canManage)
+                                    <th>Mitra</th>
+                                @endunless
+                                <x-th-sort column="host" label="Endpoint API" />
+                                <x-th-sort column="customers_count" label="Pelanggan" align="right" />
+                                <x-th-sort column="is_active" label="Status" />
+                                <x-th-sort column="last_synced_at" label="Sinkron Terakhir" />
+                                <th class="text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($routers as $router)
+                                <tr>
+                                    @if ($canManage)
+                                        <td>
+                                            <input type="checkbox" name="ids[]" value="{{ $router->getKey() }}"
+                                                   data-row-check
+                                                   class="size-4 rounded border-line text-accent focus:ring-accent"
+                                                   aria-label="Pilih {{ $router->name }}">
+                                        </td>
+                                    @endif
+                                    <td>
                                     <div class="flex items-center gap-3">
                                         <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
                                             <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">
@@ -112,7 +143,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="py-10 text-center">
+                                <td colspan="{{ $canManage ? 7 : 6 }}" class="py-10 text-center">
                                     <p class="font-semibold text-ink">Belum ada router terdaftar</p>
                                     <p class="mt-1 text-xs text-ink-muted">
                                         Tambahkan perangkat MikroTik untuk mulai mengimpor pelanggan.
@@ -122,7 +153,10 @@
                         @endforelse
                     </tbody>
                 </table>
+                </div>
             </div>
+
+            <x-datatable-footer :paginator="$routers" :per-page="$perPage" :per-page-options="$perPageOptions" />
         </div>
 
         <div class="card border-l-4 border-l-accent p-5">

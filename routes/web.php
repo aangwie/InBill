@@ -1,14 +1,35 @@
 <?php
 
+use App\Http\Controllers\Admin\ArrearsController;
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\InvoiceController;
+use App\Http\Controllers\Admin\PackageController;
+use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\PaymentGatewaySettingController;
 use App\Http\Controllers\Admin\RouterController;
+use App\Http\Controllers\Admin\SettlementController;
+use App\Http\Controllers\Admin\SettlementReviewController;
 use App\Http\Controllers\Admin\TenantController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\LoginController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/admin/dashboard')->name('home');
+
+/*
+|--------------------------------------------------------------------------
+| Token CSRF terbaru
+|--------------------------------------------------------------------------
+| Dipakai auto-refresh di sisi klien: saat tab kembali aktif atau ketika
+| sebuah request AJAX menerima 419, frontend mengambil token baru dari sini
+| lalu mengulang request tersebut tanpa perlu memuat ulang halaman.
+*/
+Route::get('csrf-token', fn () => response()
+    ->json(['token' => csrf_token()])
+    ->header('Cache-Control', 'no-store, no-cache, must-revalidate'))
+    ->middleware('throttle:60,1')
+    ->name('csrf.token');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('login', [LoginController::class, 'create'])->name('login');
@@ -45,6 +66,11 @@ Route::middleware(['auth', 'tenant'])
             ->name('customers.index');
 
         Route::middleware('permission:customers.manage')->group(function (): void {
+            // Rute statis didahulukan agar tidak tertangkap wildcard {customer}.
+            Route::delete('customers/bulk', [CustomerController::class, 'bulkDestroy'])->name('customers.bulk');
+            Route::post('customers/apply-package', [CustomerController::class, 'applyPackage'])
+                ->name('customers.apply-package');
+
             Route::get('customers/create', [CustomerController::class, 'create'])->name('customers.create');
             Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');
             Route::get('customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
@@ -65,7 +91,28 @@ Route::middleware(['auth', 'tenant'])
             ->middleware('permission:routers.view')
             ->name('routers.index');
 
+        /*
+        |----------------------------------------------------------------------
+        | Paket internet (daftar harga) mitra
+        |----------------------------------------------------------------------
+        */
+        Route::get('packages', [PackageController::class, 'index'])
+            ->middleware('permission:packages.view')
+            ->name('packages.index');
+
+        Route::middleware('permission:packages.manage')->group(function (): void {
+            Route::delete('packages/bulk', [PackageController::class, 'bulkDestroy'])->name('packages.bulk');
+
+            Route::get('packages/create', [PackageController::class, 'create'])->name('packages.create');
+            Route::post('packages', [PackageController::class, 'store'])->name('packages.store');
+            Route::get('packages/{package}/edit', [PackageController::class, 'edit'])->name('packages.edit');
+            Route::put('packages/{package}', [PackageController::class, 'update'])->name('packages.update');
+            Route::delete('packages/{package}', [PackageController::class, 'destroy'])->name('packages.destroy');
+        });
+
         Route::middleware('permission:routers.manage')->group(function (): void {
+            Route::delete('routers/bulk', [RouterController::class, 'bulkDestroy'])->name('routers.bulk');
+
             Route::get('routers/create', [RouterController::class, 'create'])->name('routers.create');
             Route::post('routers', [RouterController::class, 'store'])->name('routers.store');
             Route::get('routers/{router}/edit', [RouterController::class, 'edit'])->name('routers.edit');
@@ -75,8 +122,116 @@ Route::middleware(['auth', 'tenant'])
                 ->name('routers.test');
         });
 
+        /*
+        |----------------------------------------------------------------------
+        | Tagihan & tunggakan
+        |----------------------------------------------------------------------
+        */
+        Route::middleware('permission:invoices.view')->group(function (): void {
+            Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+            Route::get('arrears', [ArrearsController::class, 'index'])->name('arrears.index');
+        });
+
+        // Rute statis didahulukan agar tidak tertangkap wildcard {invoice}.
+        Route::post('invoices/generate', [InvoiceController::class, 'generate'])
+            ->middleware('permission:invoices.manage')
+            ->name('invoices.generate');
+
+        Route::delete('invoices/bulk', [InvoiceController::class, 'bulkDestroy'])
+            ->middleware('permission:invoices.manage')
+            ->name('invoices.bulk');
+
+        Route::delete('arrears/bulk', [ArrearsController::class, 'bulkDestroy'])
+            ->middleware('permission:invoices.manage')
+            ->name('arrears.bulk');
+
+        Route::put('billing/settings', [InvoiceController::class, 'updateSettings'])
+            ->middleware('permission:invoices.manage')
+            ->name('billing.settings');
+
+        Route::post('invoices/{invoice}/pay', [InvoiceController::class, 'markPaid'])
+            ->middleware('permission:payments.manage')
+            ->name('invoices.pay');
+
+        /*
+        |----------------------------------------------------------------------
+        | Kas masuk: tunai, transfer manual, dan payment gateway
+        |----------------------------------------------------------------------
+        */
+        Route::middleware('permission:payments.view')->group(function (): void {
+            Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
+            Route::get('payments/{payment}', [PaymentController::class, 'show'])->name('payments.show');
+            Route::get('payments/{payment}/proof', [PaymentController::class, 'downloadProof'])
+                ->name('payments.proof');
+        });
+
+        Route::delete('payments/bulk', [PaymentController::class, 'bulkDestroy'])
+            ->middleware('permission:payments.manage')
+            ->name('payments.bulk');
+
+        Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store'])
+            ->middleware('permission:payments.manage')
+            ->name('invoices.payments.store');
+
+        Route::post('invoices/{invoice}/charge', [PaymentController::class, 'charge'])
+            ->middleware('permission:payments.gateway')
+            ->name('invoices.charge');
+
+        /*
+        |----------------------------------------------------------------------
+        | Klaim dana gateway ke Super Admin (khusus Admin mitra)
+        |----------------------------------------------------------------------
+        | Pembayaran tunai/transfer manual TIDAK perlu klaim karena uangnya
+        | langsung diterima mitra.
+        */
+        Route::middleware('permission:settlements.view')->group(function (): void {
+            Route::get('claims', [SettlementController::class, 'index'])->name('claims.index');
+            Route::get('claims/{settlement}', [SettlementController::class, 'show'])->name('claims.show');
+            Route::get('claims/{settlement}/proof', [SettlementController::class, 'downloadProof'])
+                ->name('claims.proof');
+        });
+
+        Route::middleware('permission:settlements.request')->group(function (): void {
+            Route::delete('claims/bulk', [SettlementController::class, 'bulkDestroy'])->name('claims.bulk');
+            Route::post('claims/preview', [SettlementController::class, 'preview'])->name('claims.preview');
+            Route::post('claims', [SettlementController::class, 'store'])->name('claims.store');
+        });
+
+        Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])
+            ->middleware('permission:invoices.view')
+            ->name('invoices.show');
+
         // Hanya Super Admin (pemilik platform) yang boleh melihat daftar mitra.
         Route::middleware('superadmin')->group(function (): void {
             Route::get('tenants', [TenantController::class, 'index'])->name('tenants.index');
+            Route::delete('tenants/bulk', [TenantController::class, 'bulkDestroy'])->name('tenants.bulk');
+
+            /*
+            |------------------------------------------------------------------
+            | Pengaturan payment gateway (milik platform)
+            |------------------------------------------------------------------
+            | Kredensial Midtrans/Xendit hanya dapat diubah Super Admin karena
+            | seluruh dana gateway masuk ke rekening platform.
+            */
+            Route::get('settings/payment-gateway', [PaymentGatewaySettingController::class, 'index'])
+                ->name('settings.gateway.index');
+            Route::put('settings/payment-gateway/{provider}', [PaymentGatewaySettingController::class, 'update'])
+                ->name('settings.gateway.update');
+
+            /*
+            |------------------------------------------------------------------
+            | Peninjauan klaim mitra
+            |------------------------------------------------------------------
+            */
+            Route::get('settlements', [SettlementReviewController::class, 'index'])
+                ->name('settlements.review.index');
+            Route::delete('settlements/bulk', [SettlementReviewController::class, 'bulkDestroy'])
+                ->name('settlements.review.bulk');
+            Route::get('settlements/{settlement}', [SettlementReviewController::class, 'show'])
+                ->name('settlements.review.show');
+            Route::post('settlements/{settlement}/review', [SettlementReviewController::class, 'review'])
+                ->name('settlements.review.handle');
+            Route::get('settlements/{settlement}/proof', [SettlementReviewController::class, 'downloadProof'])
+                ->name('settlements.review.proof');
         });
     });

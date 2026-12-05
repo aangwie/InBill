@@ -15,6 +15,11 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
             DemoTenantSeeder::class,
             DemoCustomerSeeder::class,
+            // Paket dibuat & diterapkan setelah pelanggan demo ada.
+            DemoPackageSeeder::class,
+            DemoInvoiceSeeder::class,
+            DemoPaymentSeeder::class,
+            DemoGatewaySeeder::class,
         ]);
     }
 }

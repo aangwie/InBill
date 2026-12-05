@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MikroTikException;
+use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\RouterRequest;
 use App\Models\Router;
 use App\Services\MikroTik\CustomerImportService;
 use App\Support\TenantContext;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +18,7 @@ use Illuminate\View\View;
 
 class RouterController extends Controller
 {
-    use RequiresTenantContext;
+    use HandlesDataTable, RequiresTenantContext;
 
     /**
      * Super Admin melihat seluruh router lintas mitra; Admin/Petugas hanya
@@ -26,16 +28,37 @@ class RouterController extends Controller
     {
         $context = app(TenantContext::class);
 
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+
+        [$sort, $dir] = $this->sortParams(
+            $request,
+            ['name', 'host', 'api_port', 'is_active', 'customers_count', 'last_synced_at'],
+            'name',
+            'asc',
+        );
+
         $routers = Router::query()
             ->with('tenant')
             ->withCount('customers')
-            ->when($context->hasTenant(), fn ($query) => $query->where('tenant_id', $context->id()))
-            ->orderBy('name')
-            ->get();
+            ->when($context->hasTenant(), fn (Builder $query) => $query->where('tenant_id', $context->id()))
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $query->where(function (Builder $inner) use ($search): void {
+                    $inner->where('name', 'like', '%'.$search.'%')
+                        ->orWhere('host', 'like', '%'.$search.'%')
+                        ->orWhere('username', 'like', '%'.$search.'%');
+                });
+            })
+            ->orderBy($sort, $dir)
+            ->paginate($perPage)
+            ->withQueryString();
 
         return view('admin.routers.index', [
             'routers' => $routers,
             'canManage' => $context->hasTenant(),
+            'search' => $search,
+            'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions,
         ]);
     }
 
@@ -114,6 +137,32 @@ class RouterController extends Controller
         return redirect()
             ->route('admin.routers.index')
             ->with('status', 'Router "'.$router->name.'" dihapus. Pelanggan yang sudah ada tetap tersimpan.');
+    }
+
+    /**
+     * Hapus massal router. Pelanggan yang terkait tetap tersimpan, hanya
+     * dilepas dari perangkat yang dihapus.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $this->requireTenantContext();
+
+        $ids = $this->selectedIds($request);
+
+        if ($ids === []) {
+            return back()->withErrors(['bulk' => 'Pilih minimal satu router untuk dihapus.']);
+        }
+
+        $routers = Router::query()->whereIn('id', $ids)->get();
+
+        DB::transaction(function () use ($routers): void {
+            foreach ($routers as $router) {
+                $router->customers()->update(['router_id' => null]);
+                $router->delete();
+            }
+        });
+
+        return back()->with('status', $routers->count().' router dihapus. Pelanggan terkait tetap tersimpan.');
     }
 
     /**

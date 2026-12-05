@@ -48,4 +48,33 @@ return [
         'socket_timeout' => (int) env('MIKROTIK_SOCKET_TIMEOUT', 10),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Payment Gateway (Midtrans / Xendit)
+    |--------------------------------------------------------------------------
+    | `default` menentukan provider yang dipakai bila mitra tidak mengatur
+    | `settings.payment_provider`. Kredensial diisi lewat .env.
+    |
+    | Webhook:
+    |   - Midtrans : https://<domain>/api/webhooks/midtrans
+    |   - Xendit   : https://<domain>/api/webhooks/xendit
+    */
+
+    'payments' => [
+        'default' => env('PAYMENT_GATEWAY', 'midtrans'),
+        'timeout' => (int) env('PAYMENT_GATEWAY_TIMEOUT', 15),
+
+        'midtrans' => [
+            'server_key' => env('MIDTRANS_SERVER_KEY', ''),
+            'client_key' => env('MIDTRANS_CLIENT_KEY', ''),
+            'production' => (bool) env('MIDTRANS_PRODUCTION', false),
+        ],
+
+        'xendit' => [
+            'secret_key' => env('XENDIT_SECRET_KEY', ''),
+            'callback_token' => env('XENDIT_CALLBACK_TOKEN', ''),
+            'production' => (bool) env('XENDIT_PRODUCTION', true),
+        ],
+    ],
+
 ];

@@ -59,8 +59,27 @@
                         <p class="mt-1 text-[11px] text-ink-muted">Otomatis dirapikan ke format 08xxxxxxxxxx.</p>
                     </div>
 
+                    <div class="sm:col-span-2">
+                        <label for="package_id" class="field-label">Paket Internet</label>
+                        <select id="package_id" name="package_id" class="field-input"
+                                data-package-select>
+                            <option value="">— Tanpa paket (isi manual) —</option>
+                            @foreach ($packages as $option)
+                                <option value="{{ $option->getKey() }}"
+                                        data-name="{{ $option->name }}"
+                                        data-fee="{{ (int) $option->monthly_fee }}"
+                                        @selected((int) old('package_id', $customer->package_id) === $option->getKey())>
+                                    {{ $option->label() }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-[11px] text-ink-muted">
+                            Memilih paket akan mengisi nama paket &amp; biaya bulanan secara otomatis.
+                        </p>
+                    </div>
+
                     <div>
-                        <label for="package_name" class="field-label">Paket</label>
+                        <label for="package_name" class="field-label">Nama Paket</label>
                         <input id="package_name" name="package_name" type="text" class="field-input"
                                value="{{ old('package_name', $customer->package_name) }}" placeholder="10 Mbps">
                     </div>
@@ -149,4 +168,35 @@
         </div>
     </div>
 @endsection
+
+@push('scripts')
+    <script>
+        (() => {
+            const select = document.querySelector('[data-package-select]');
+            const nameInput = document.getElementById('package_name');
+            const feeInput = document.getElementById('monthly_fee');
+
+            if (!select || !nameInput || !feeInput) {
+                return;
+            }
+
+            // Mengisi nama paket & biaya bulanan dari paket yang dipilih.
+            select.addEventListener('change', () => {
+                const option = select.selectedOptions[0];
+
+                if (!option || option.value === '') {
+                    return;
+                }
+
+                if (option.dataset.name) {
+                    nameInput.value = option.dataset.name;
+                }
+
+                if (option.dataset.fee) {
+                    feeInput.value = option.dataset.fee;
+                }
+            });
+        })();
+    </script>
+@endpush
 

@@ -99,7 +99,17 @@
                                         </td>
                                         <td class="max-w-40 truncate">{{ $row['name'] }}</td>
                                         <td class="text-xs text-ink-muted">{{ $row['whatsapp'] ?? '—' }}</td>
-                                        <td class="text-xs text-ink-muted">{{ $row['package_name'] ?? '—' }}</td>
+                                        <td class="text-xs text-ink-muted">
+                                            <span class="block">{{ $row['package_name'] ?? '—' }}</span>
+                                            @if ($row['package_match_id'])
+                                                <span class="mt-1 block text-[11px] font-medium text-success">
+                                                    {{ $row['package_match_name'] }}
+                                                    &middot; Rp {{ number_format((float) $row['package_match_fee'], 0, ',', '.') }}
+                                                </span>
+                                            @else
+                                                <span class="mt-1 block text-[11px] text-ink-muted">harga belum ada</span>
+                                            @endif
+                                        </td>
                                         <td>
                                             <span class="{{ $row['service_type'] === 'ppp' ? 'badge-warning' : 'badge-neutral' }}">
                                                 {{ $row['service_label'] }}
@@ -131,6 +141,39 @@
                     <a href="{{ route('admin.customers.index') }}" class="btn-ghost">Batal</a>
                     <p class="ml-auto text-[11px] text-ink-muted">
                         Duplikat otomatis dilewati walau tetap terkirim.
+                    </p>
+                </div>
+
+                {{-- Paket default: bila dipilih, seluruh baris memakai paket ini --}}
+                <div class="card mt-4 p-5">
+                    <h3 class="card-title">Terapkan Paket Setelah Impor</h3>
+                    <p class="mt-1 text-xs text-ink-muted">
+                        {{ $matchedCount }} dari {{ count($rows) }} baris sudah cocok dengan paket
+                        berdasarkan profil MikroTik. Pilih paket default di bawah bila ingin
+                        memakai satu harga untuk semua baris yang diimpor.
+                    </p>
+
+                    <div class="mt-4 flex flex-wrap items-end gap-2">
+                        <div class="min-w-64 flex-1">
+                            <label for="package_id" class="field-label">Paket Default (opsional)</label>
+                            <select id="package_id" name="package_id" class="field-input">
+                                <option value="">— Cocokkan otomatis dari profil MikroTik —</option>
+                                @foreach ($packages as $package)
+                                    <option value="{{ $package->getKey() }}">{{ $package->label() }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        @if ($packages->isEmpty())
+                            <a href="{{ route('admin.packages.create') }}" class="btn-ghost !px-3 !py-1.5 text-xs">
+                                + Buat Paket
+                            </a>
+                        @endif
+                    </div>
+
+                    <p class="mt-3 rounded-lg bg-canvas px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
+                        Baris yang belum mendapat harga tetap tersimpan; centang pelanggannya di menu
+                        <span class="font-semibold text-ink">Pelanggan</span> lalu gunakan aksi
+                        <span class="font-semibold text-ink">Terapkan Paket</span>.
                     </p>
                 </div>
             </form>

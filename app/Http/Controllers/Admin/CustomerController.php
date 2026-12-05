@@ -3,23 +3,27 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MikroTikException;
+use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\ApplyPackageRequest;
 use App\Http\Requests\Admin\CustomerImportConfirmRequest;
 use App\Http\Requests\Admin\CustomerImportPreviewRequest;
 use App\Http\Requests\Admin\CustomerRequest;
 use App\Models\Customer;
+use App\Models\Package;
 use App\Models\Router;
 use App\Services\MikroTik\CustomerImportService;
 use App\Services\MikroTik\ImportOptions;
 use App\Support\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class CustomerController extends Controller
 {
-    use RequiresTenantContext;
+    use HandlesDataTable, RequiresTenantContext;
 
     public function index(Request $request): View
     {
@@ -29,6 +33,14 @@ class CustomerController extends Controller
         $service = (string) $request->query('service', '');
         $status = (string) $request->query('status', '');
         $routerId = (int) $request->query('router_id', 0);
+        $perPage = $this->perPage($request);
+
+        [$sort, $dir] = $this->sortParams(
+            $request,
+            ['name', 'internet_number', 'package_name', 'monthly_fee', 'status', 'mikrotik_service_type', 'created_at'],
+            'name',
+            'asc',
+        );
 
         $customers = Customer::query()
             ->with(['router', 'tenant'])
@@ -49,13 +61,14 @@ class CustomerController extends Controller
                 fn ($query) => $query->where('status', $status)
             )
             ->when($routerId > 0, fn ($query) => $query->where('router_id', $routerId))
-            ->orderBy('name')
-            ->paginate(15)
+            ->orderBy($sort, $dir)
+            ->paginate($perPage)
             ->withQueryString();
 
         return view('admin.customers.index', [
             'customers' => $customers,
             'routers' => Router::query()->orderBy('name')->get(),
+            'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'search' => $search,
             'service' => $service,
             'status' => $status,
@@ -69,6 +82,8 @@ class CustomerController extends Controller
             ],
             'canManage' => $context->hasTenant(),
             'importMessages' => session('import_messages', []),
+            'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions,
         ]);
     }
 
@@ -83,6 +98,7 @@ class CustomerController extends Controller
                 'monthly_fee' => 0,
             ]),
             'routers' => Router::query()->orderBy('name')->get(),
+            'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'serviceTypes' => Customer::SERVICE_TYPES,
             'statuses' => Customer::STATUSES,
         ]);
@@ -109,6 +125,7 @@ class CustomerController extends Controller
         return view('admin.customers.form', [
             'customer' => $customer,
             'routers' => Router::query()->orderBy('name')->get(),
+            'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'serviceTypes' => Customer::SERVICE_TYPES,
             'statuses' => Customer::STATUSES,
         ]);
@@ -129,11 +146,85 @@ class CustomerController extends Controller
     {
         $this->requireTenantContext();
 
+        // Cascade di model: seluruh tagihan (termasuk tunggakan) dan riwayat
+        // pembayaran pelanggan ini ikut terhapus otomatis.
         $customer->delete();
 
         return redirect()
             ->route('admin.customers.index')
-            ->with('status', 'Pelanggan "'.$customer->name.'" dihapus.');
+            ->with('status', 'Pelanggan "'.$customer->name.'" beserta seluruh tagihan & riwayat pembayarannya dihapus.');
+    }
+
+    /**
+     * Hapus massal pelanggan.
+     *
+     * Setiap pelanggan dihapus melalui model sehingga cascade (tagihan,
+     * tunggakan, dan riwayat pembayaran) ikut berjalan.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse
+    {
+        $this->requireTenantContext();
+
+        $ids = $this->selectedIds($request);
+
+        if ($ids === []) {
+            return back()->withErrors(['bulk' => 'Pilih minimal satu pelanggan untuk dihapus.']);
+        }
+
+        $customers = Customer::query()->whereIn('id', $ids)->get();
+
+        $invoiceCount = 0;
+        $paymentCount = 0;
+
+        DB::transaction(function () use ($customers, &$invoiceCount, &$paymentCount): void {
+            foreach ($customers as $customer) {
+                $invoiceCount += $customer->invoices()->count();
+                $paymentCount += $customer->payments()->count();
+
+                $customer->delete();
+            }
+        });
+
+        return back()->with('status', sprintf(
+            '%d pelanggan dihapus beserta %d tagihan dan %d riwayat pembayaran.',
+            $customers->count(),
+            $invoiceCount,
+            $paymentCount,
+        ));
+    }
+
+    /**
+     * Terapkan paket internet (nama + harga) ke pelanggan yang dicentang.
+     *
+     * Dipakai setelah impor dari MikroTik: pelanggan hasil impor belum punya
+     * harga, sehingga admin dapat mencentang barisnya lalu menerapkan paket
+     * sekaligus. Harga paket menjadi acuan tagihan bulanan berikutnya.
+     */
+    public function applyPackage(ApplyPackageRequest $request): RedirectResponse
+    {
+        $this->requireTenantContext();
+
+        $package = Package::query()->findOrFail($request->integer('package_id'));
+        $ids = $this->selectedIds($request);
+
+        $customers = Customer::query()->whereIn('id', $ids)->get();
+
+        if ($customers->isEmpty()) {
+            return back()->withErrors(['bulk' => 'Pelanggan yang dipilih tidak ditemukan pada mitra Anda.']);
+        }
+
+        DB::transaction(function () use ($customers, $package): void {
+            foreach ($customers as $customer) {
+                $customer->applyPackage($package);
+            }
+        });
+
+        return back()->with('status', sprintf(
+            'Paket "%s" (%s) diterapkan ke %d pelanggan.',
+            $package->name,
+            $package->priceLabel(),
+            $customers->count(),
+        ));
     }
 
     /**
@@ -175,8 +266,10 @@ class CustomerController extends Controller
             'router' => $router,
             'options' => $options,
             'rows' => $rows,
+            'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'selectableCount' => count(array_filter($rows, fn (array $row): bool => $row['is_selectable'])),
             'duplicateCount' => count(array_filter($rows, fn (array $row): bool => $row['is_duplicate'])),
+            'matchedCount' => count(array_filter($rows, fn (array $row): bool => $row['package_match_id'] !== null)),
         ]);
     }
 
@@ -190,8 +283,14 @@ class CustomerController extends Controller
         $router = Router::query()->findOrFail($request->integer('router_id'));
         $options = $this->importOptions($request);
 
+        // Paket default opsional: bila dipilih, seluruh baris memakai paket ini;
+        // bila kosong, paket dicocokkan otomatis dari profil RouterOS.
+        $package = $request->filled('package_id')
+            ? Package::query()->find($request->integer('package_id'))
+            : null;
+
         try {
-            $result = $importService->import($router, $options, $request->selectedKeys());
+            $result = $importService->import($router, $options, $request->selectedKeys(), $package);
         } catch (MikroTikException $e) {
             return redirect()
                 ->route('admin.customers.import')

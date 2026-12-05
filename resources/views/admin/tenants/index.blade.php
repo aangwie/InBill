@@ -20,58 +20,76 @@
                 </form>
             </div>
 
-            <div class="overflow-x-auto">
-                <table class="table-base">
-                    <thead>
-                        <tr>
-                            <th>Mitra</th>
-                            <th>Tipe</th>
-                            <th class="text-right">Admin</th>
-                            <th class="text-right">Petugas</th>
-                            <th class="text-right">Total</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse ($tenants as $tenant)
-                            @php
-                                $statusClass = match ($tenant->status()) {
-                                    'active' => 'badge-success',
-                                    'trial' => 'badge-warning',
-                                    'expired' => 'badge-danger',
-                                    default => 'badge-neutral',
-                                };
-                            @endphp
-                            <tr>
-                                <td>
-                                    <div class="flex items-center gap-3">
-                                        <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-xs font-bold text-primary">
-                                            {{ $tenant->initial() }}
-                                        </span>
-                                        <div class="min-w-0">
-                                            <p class="truncate font-semibold text-ink">{{ $tenant->name }}</p>
-                                            <p class="truncate text-xs text-ink-muted">{{ $tenant->code }} &middot; {{ $tenant->slug }}</p>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="text-ink-muted">{{ $tenant->typeLabel() }}</td>
-                                <td class="text-right">{{ $tenant->admins_count }}</td>
-                                <td class="text-right">{{ $tenant->petugas_count }}</td>
-                                <td class="text-right font-semibold">{{ $tenant->users_count }}</td>
-                                <td><span class="{{ $statusClass }}">{{ $tenant->statusLabel() }}</span></td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="6" class="py-10 text-center text-ink-muted">
-                                    Tidak ada mitra yang cocok dengan pencarian.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <div data-datatable-bulk
+                 data-action="{{ route('admin.tenants.bulk') }}"
+                 data-confirm="Hapus mitra yang dipilih? Mitra yang masih memiliki pengguna akan dilewati.">
 
-        {{ $tenants->links() }}
+                <x-datatable-bulkbar :total="$tenants->total()" label="Hapus Mitra" />
+
+                <div class="overflow-x-auto">
+                    <table class="table-base">
+                        <thead>
+                            <tr>
+                                <th class="w-10">
+                                    <input type="checkbox" data-check-all
+                                           class="size-4 rounded border-line text-accent focus:ring-accent"
+                                           aria-label="Pilih semua">
+                                </th>
+                                <x-th-sort column="name" label="Mitra" />
+                                <x-th-sort column="type" label="Tipe" />
+                                <x-th-sort column="users_count" label="Admin" align="right" />
+                                <th class="text-right">Petugas</th>
+                                <th class="text-right">Total</th>
+                                <x-th-sort column="is_active" label="Status" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($tenants as $tenant)
+                                @php
+                                    $statusClass = match ($tenant->status()) {
+                                        'active' => 'badge-success',
+                                        'trial' => 'badge-warning',
+                                        'expired' => 'badge-danger',
+                                        default => 'badge-neutral',
+                                    };
+                                @endphp
+                                <tr>
+                                    <td>
+                                        <input type="checkbox" name="ids[]" value="{{ $tenant->getKey() }}"
+                                               data-row-check
+                                               class="size-4 rounded border-line text-accent focus:ring-accent"
+                                               aria-label="Pilih {{ $tenant->name }}">
+                                    </td>
+                                    <td>
+                                        <div class="flex items-center gap-3">
+                                            <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-xs font-bold text-primary">
+                                                {{ $tenant->initial() }}
+                                            </span>
+                                            <div class="min-w-0">
+                                                <p class="truncate font-semibold text-ink">{{ $tenant->name }}</p>
+                                                <p class="truncate text-xs text-ink-muted">{{ $tenant->code }} &middot; {{ $tenant->slug }}</p>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="text-ink-muted">{{ $tenant->typeLabel() }}</td>
+                                    <td class="text-right">{{ $tenant->admins_count }}</td>
+                                    <td class="text-right">{{ $tenant->petugas_count }}</td>
+                                    <td class="text-right font-semibold">{{ $tenant->users_count }}</td>
+                                    <td><span class="{{ $statusClass }}">{{ $tenant->statusLabel() }}</span></td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="7" class="py-10 text-center text-ink-muted">
+                                        Tidak ada mitra yang cocok dengan pencarian.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <x-datatable-footer :paginator="$tenants" :per-page="$perPage" :per-page-options="$perPageOptions" />
+        </div>
     </div>
 @endsection
