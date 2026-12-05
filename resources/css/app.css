@@ -1,0 +1,164 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source "../**/*.blade.php";
+@source "../**/*.js";
+@source "../**/*.vue";
+
+/*
+|--------------------------------------------------------------------------
+| Design Token InBill
+|--------------------------------------------------------------------------
+| Mengikuti panduan UI/UX & palet warna:
+|   - Surface      : #FFFFFF (putih bersih)
+|   - Canvas       : #F8F9FA (abu-abu sangat muda, latar daftar tagihan)
+|   - Primary      : #D32F2F (merah tua / crimson, AppBar & status kritis)
+|   - Primary soft : #C62828 (merah lebih pekat untuk tombol payment gateway)
+|   - Accent       : #F57C00 (oranye aksi utama)
+|   - Accent bright: #FF6D00 (oranye cerah untuk sorotan)
+|   - Success      : #2E7D32 (hijau lunak penanda lunas)
+*/
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-surface: #ffffff;
+    --color-canvas: #f8f9fa;
+    --color-line: #e6e8eb;
+
+    --color-primary: #d32f2f;
+    --color-primary-strong: #c62828;
+    --color-primary-soft: #fdecec;
+
+    --color-accent: #f57c00;
+    --color-accent-strong: #ff6d00;
+    --color-accent-soft: #fff3e6;
+
+    --color-success: #2e7d32;
+    --color-success-soft: #e8f5e9;
+
+    --color-ink: #1f2933;
+    --color-ink-muted: #5f6b76;
+
+    --shadow-card: 0 1px 2px rgba(31, 41, 51, 0.06), 0 10px 30px -18px rgba(31, 41, 51, 0.28);
+}
+
+@layer base {
+    body {
+        @apply bg-canvas text-ink antialiased;
+    }
+
+    ::selection {
+        background-color: var(--color-primary);
+        color: var(--color-surface);
+    }
+}
+
+@layer components {
+    .card {
+        @apply rounded-2xl border border-line bg-surface shadow-card;
+    }
+
+    .card-header {
+        @apply flex items-start justify-between gap-4 border-b border-line px-5 py-4;
+    }
+
+    .card-title {
+        @apply text-sm font-semibold tracking-wide text-ink uppercase;
+    }
+
+    .btn,
+    .btn-accent,
+    .btn-primary,
+    .btn-outline-primary,
+    .btn-ghost {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold
+            transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2
+            disabled:cursor-not-allowed disabled:opacity-60;
+    }
+
+    /* Aksi utama: oranye cerah (#F57C00) */
+    .btn-accent {
+        @apply bg-accent text-white hover:bg-accent-strong focus-visible:outline-accent;
+    }
+
+    /* Aksi kritis / payment gateway: merah pekat (#C62828) */
+    .btn-primary {
+        @apply bg-primary-strong text-white hover:bg-primary focus-visible:outline-primary-strong;
+    }
+
+    /* Alternatif payment gateway: putih dengan garis tepi merah tebal */
+    .btn-outline-primary {
+        @apply border-2 border-primary bg-surface text-primary hover:bg-primary-soft focus-visible:outline-primary;
+    }
+
+    .btn-ghost {
+        @apply border border-line bg-surface text-ink-muted hover:bg-canvas hover:text-ink;
+    }
+
+    .badge,
+    .badge-danger,
+    .badge-warning,
+    .badge-success,
+    .badge-neutral {
+        @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap;
+    }
+
+    .badge-danger {
+        @apply bg-primary-soft text-primary;
+    }
+
+    .badge-warning {
+        @apply bg-accent-soft text-accent;
+    }
+
+    .badge-success {
+        @apply bg-success-soft text-success;
+    }
+
+    .badge-neutral {
+        @apply bg-canvas text-ink-muted;
+    }
+
+    .field-label {
+        @apply mb-1.5 block text-sm font-medium text-ink;
+    }
+
+    .field-input {
+        @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink
+            placeholder:text-ink-muted/60 focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none;
+    }
+
+    .nav-link {
+        @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted
+            transition-colors hover:bg-canvas hover:text-ink;
+    }
+
+    .nav-link-active {
+        @apply bg-primary-soft text-primary;
+    }
+
+    /* Kartu tagihan jatuh tempo: gradasi merah -> oranye */
+    .card-overdue {
+        background-image: linear-gradient(135deg, #d32f2f 0%, #f57c00 100%);
+        @apply rounded-2xl border border-transparent text-white shadow-card;
+    }
+
+    .table-base {
+        @apply w-full border-collapse text-left text-sm;
+    }
+
+    .table-base thead th {
+        @apply border-b border-line px-4 py-3 text-xs font-semibold tracking-wide text-ink-muted uppercase;
+    }
+
+    .table-base tbody td {
+        @apply border-b border-line/70 px-4 py-3 align-middle text-ink;
+    }
+
+    .table-base tbody tr:last-child td {
+        @apply border-b-0;
+    }
+}
+
