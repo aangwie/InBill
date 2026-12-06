@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Exceptions\InternetNumberException;
+use App\Support\InternetNumber;
 use Database\Factories\TenantFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -70,6 +72,20 @@ class Tenant extends Model
             $tenant->slug = $tenant->slug ?: static::generateUniqueSlug($tenant->name);
             $tenant->code = $tenant->code ?: static::generateUniqueCode();
         });
+
+        static::saving(function (self $tenant): void {
+            $tenant->code = static::normalizeCode($tenant->code);
+        });
+    }
+
+    /**
+     * Kode mitra yang dipakai sebagai prefiks nomor internet pelanggan.
+     *
+     * Selalu 3 digit; data lama berformat `MTR-001` ikut dirapikan.
+     */
+    public function numberPrefix(): string
+    {
+        return static::normalizeCode($this->code) ?? str_pad((string) $this->getKey(), 3, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -238,13 +254,43 @@ class Tenant extends Model
 
     protected static function generateUniqueCode(): string
     {
-        $counter = (int) static::withTrashed()->max('id') + 1;
-        $code = 'MTR-'.str_pad((string) $counter, 3, '0', STR_PAD_LEFT);
+        $used = static::withTrashed()->pluck('code')->all();
 
-        while (static::withTrashed()->where('code', $code)->exists()) {
-            $code = 'MTR-'.str_pad((string) (++$counter), 3, '0', STR_PAD_LEFT);
+        for ($sequence = 1; $sequence <= 999; $sequence++) {
+            $code = str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);
+
+            if (! in_array($code, $used, true)) {
+                return $code;
+            }
         }
 
-        return $code;
+        throw InternetNumberException::exhausted('999');
+    }
+
+    /**
+     * Rapikan kode mitra menjadi tepat 3 digit.
+     *
+     * `MTR-007`, `7`, dan ` 007 ` semuanya menjadi `007`. Nilai yang tidak
+     * dapat dirapikan dikembalikan apa adanya agar tetap terlihat di UI.
+     */
+    public static function normalizeCode(?string $code): ?string
+    {
+        $value = trim((string) $code);
+
+        if ($value === '') {
+            return null;
+        }
+
+        if (InternetNumber::isValidCode($value)) {
+            return $value;
+        }
+
+        $digits = InternetNumber::digitsOnly($value);
+
+        if ($digits === '' || strlen($digits) > InternetNumber::CODE_LENGTH) {
+            return $value;
+        }
+
+        return str_pad($digits, InternetNumber::CODE_LENGTH, '0', STR_PAD_LEFT);
     }
 }

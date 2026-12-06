@@ -9,12 +9,13 @@ use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use Tests\Support\InteractsWithCustomerNumbers;
 use Tests\Support\InteractsWithMikroTik;
 use Tests\TestCase;
 
 class CustomerApiTest extends TestCase
 {
-    use InteractsWithMikroTik, RefreshDatabase;
+    use InteractsWithCustomerNumbers, InteractsWithMikroTik, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -42,13 +43,13 @@ class CustomerApiTest extends TestCase
         [$tenant] = $this->tenantWithAdmin();
 
         $otherTenant = Tenant::factory()->create();
-        Customer::factory()->forTenant($tenant)->create(['internet_number' => 'milik-saya']);
-        Customer::factory()->forTenant($otherTenant)->create(['internet_number' => 'milik-orang']);
+        $mine = Customer::factory()->forTenant($tenant)->create();
+        Customer::factory()->forTenant($otherTenant)->create();
 
         $this->getJson('/api/customers')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.internet_number', 'milik-saya')
+            ->assertJsonPath('data.0.internet_number', $mine->internet_number)
             ->assertJsonPath('data.0.mikrotik_service_label', 'PPP (PPPoE)');
     }
 
@@ -56,7 +57,8 @@ class CustomerApiTest extends TestCase
     {
         [$tenant, , $router] = $this->tenantWithAdmin();
 
-        Customer::factory()->forTenant($tenant)->create(['internet_number' => 'budi01']);
+        // Identitas RouterOS = username PPPoE, bukan nomor internet.
+        $this->customerWithUsername($tenant, 'budi01');
 
         $this->fakeMikroTik()->ppp = [
             ['.id' => '*1', 'name' => 'budi01', 'profile' => '10M', 'comment' => 'Budi Santoso 081234567890'],
@@ -98,7 +100,7 @@ class CustomerApiTest extends TestCase
         $this->assertSame(1, Customer::query()->forTenant($tenant->getKey())->count());
         $this->assertSame(
             'siti02',
-            Customer::query()->forTenant($tenant->getKey())->value('internet_number')
+            Customer::query()->forTenant($tenant->getKey())->value('mikrotik_username')
         );
     }
 
@@ -135,8 +137,10 @@ class CustomerApiTest extends TestCase
     {
         [$tenant, , $router] = $this->tenantWithAdmin();
 
+        $number = $this->internetNumberFor($tenant, 7);
+
         $payload = [
-            'internet_number' => 'baru01',
+            'internet_number' => $number,
             'name' => 'Pelanggan Baru',
             'whatsapp' => '0812 3456 7890',
             'status' => Customer::STATUS_ACTIVE,
@@ -146,10 +150,11 @@ class CustomerApiTest extends TestCase
 
         $this->postJson('/api/customers', $payload)
             ->assertCreated()
-            ->assertJsonPath('data.internet_number', 'baru01')
+            ->assertJsonPath('data.internet_number', $number)
             ->assertJsonPath('data.whatsapp', '081234567890')
             ->assertJsonPath('data.router.id', $router->getKey());
 
+        // Nomor yang sudah terpakai tidak boleh dipakai lagi.
         $this->postJson('/api/customers', $payload)
             ->assertStatus(422)
             ->assertJsonValidationErrors('internet_number');

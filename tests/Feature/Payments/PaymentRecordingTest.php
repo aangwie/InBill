@@ -35,7 +35,6 @@ class PaymentRecordingTest extends TestCase
 
         $customer = Customer::factory()->forTenant($tenant)->create([
             'name' => 'Budi Santoso',
-            'internet_number' => 'budi01',
         ]);
 
         $invoice = Invoice::factory()->forCustomer($customer)->period(2026, 7)->create([

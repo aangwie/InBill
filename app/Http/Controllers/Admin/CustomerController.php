@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MikroTikException;
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ApplyPackageRequest;
@@ -13,9 +14,12 @@ use App\Http\Requests\Admin\CustomerRequest;
 use App\Models\Customer;
 use App\Models\Package;
 use App\Models\Router;
+use App\Services\Customers\InternetNumberGenerator;
 use App\Services\MikroTik\CustomerImportService;
 use App\Services\MikroTik\ImportOptions;
+use App\Support\InternetNumber;
 use App\Support\TenantContext;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +27,7 @@ use Illuminate\View\View;
 
 class CustomerController extends Controller
 {
-    use HandlesDataTable, RequiresTenantContext;
+    use HandlesDataTable, PurgesRecords, RequiresTenantContext;
 
     public function index(Request $request): View
     {
@@ -48,6 +52,7 @@ class CustomerController extends Controller
                 $query->where(function ($inner) use ($search): void {
                     $inner->where('name', 'like', '%'.$search.'%')
                         ->orWhere('internet_number', 'like', '%'.$search.'%')
+                        ->orWhere('mikrotik_username', 'like', '%'.$search.'%')
                         ->orWhere('whatsapp', 'like', '%'.$search.'%')
                         ->orWhere('ip_address', 'like', '%'.$search.'%');
                 });
@@ -89,7 +94,10 @@ class CustomerController extends Controller
 
     public function create(): View
     {
-        $this->requireTenantContext();
+        $tenant = $this->requireTenantContext();
+
+        // Nomor acak berikutnya dihitung sekali agar saran & isian input konsisten.
+        $suggested = app(InternetNumberGenerator::class)->random($tenant);
 
         return view('admin.customers.form', [
             'customer' => new Customer([
@@ -101,6 +109,10 @@ class CustomerController extends Controller
             'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'serviceTypes' => Customer::SERVICE_TYPES,
             'statuses' => Customer::STATUSES,
+            'numberPrefix' => $tenant->numberPrefix(),
+            'suggestedNumber' => $suggested,
+            // Isian input = 8 digit saja (kode mitra tampil terpisah).
+            'numberDigits' => InternetNumber::inputDigits($suggested),
         ]);
     }
 
@@ -108,19 +120,26 @@ class CustomerController extends Controller
     {
         $tenant = $this->requireTenantContext();
 
+        $data = $request->validated();
+
+        // Kosong → nomor dibangkitkan otomatis oleh model.
+        if (InternetNumber::digitsOnly((string) ($data['internet_number'] ?? '')) === '') {
+            unset($data['internet_number']);
+        }
+
         $customer = Customer::query()->create([
-            ...$request->validated(),
+            ...$data,
             'tenant_id' => $tenant->getKey(),
         ]);
 
         return redirect()
             ->route('admin.customers.index')
-            ->with('status', 'Pelanggan "'.$customer->name.'" berhasil ditambahkan.');
+            ->with('status', 'Pelanggan "'.$customer->name.'" ('.$customer->internetNumberLabel().') berhasil ditambahkan.');
     }
 
     public function edit(Customer $customer): View
     {
-        $this->requireTenantContext();
+        $tenant = $this->requireTenantContext();
 
         return view('admin.customers.form', [
             'customer' => $customer,
@@ -128,6 +147,9 @@ class CustomerController extends Controller
             'packages' => Package::query()->active()->orderBy('monthly_fee')->get(),
             'serviceTypes' => Customer::SERVICE_TYPES,
             'statuses' => Customer::STATUSES,
+            'numberPrefix' => $tenant->numberPrefix(),
+            'suggestedNumber' => null,
+            'numberDigits' => InternetNumber::inputDigits($customer->internet_number),
         ]);
     }
 
@@ -135,11 +157,38 @@ class CustomerController extends Controller
     {
         $this->requireTenantContext();
 
-        $customer->update($request->validated());
+        $data = $request->validated();
+
+        // Nomor dikosongkan saat mengubah data lain → nomor lama dipertahankan.
+        if (InternetNumber::digitsOnly((string) ($data['internet_number'] ?? '')) === '') {
+            unset($data['internet_number']);
+        }
+
+        $customer->update($data);
 
         return redirect()
             ->route('admin.customers.index')
             ->with('status', 'Pelanggan "'.$customer->name.'" berhasil diperbarui.');
+    }
+
+    /**
+     * Saran nomor internet berikutnya untuk tombol "Generate" pada form.
+     *
+     * Angka 8 digit dibangkitkan **acak** dan dijamin belum dipakai pelanggan
+     * mitra ini (maupun mitra lain), sehingga tombol Generate berulang kali
+     * menghasilkan nomor berbeda.
+     */
+    public function numberSuggestion(): JsonResponse
+    {
+        $tenant = $this->requireTenantContext();
+
+        $number = app(InternetNumberGenerator::class)->random($tenant);
+
+        return response()->json([
+            'number' => $number,
+            'code' => $tenant->numberPrefix(),
+            'digits' => InternetNumber::inputDigits($number),
+        ]);
     }
 
     public function destroy(Customer $customer): RedirectResponse
@@ -156,10 +205,11 @@ class CustomerController extends Controller
     }
 
     /**
-     * Hapus massal pelanggan.
+     * Hapus massal pelanggan (permanen).
      *
-     * Setiap pelanggan dihapus melalui model sehingga cascade (tagihan,
-     * tunggakan, dan riwayat pembayaran) ikut berjalan.
+     * Berbeda dengan hapus satuan (soft delete), aksi massal menghapus
+     * pelanggan langsung dari database. Cascade model tetap berjalan sehingga
+     * seluruh tagihan, tunggakan, dan riwayat pembayarannya ikut terhapus.
      */
     public function bulkDestroy(Request $request): RedirectResponse
     {
@@ -181,12 +231,12 @@ class CustomerController extends Controller
                 $invoiceCount += $customer->invoices()->count();
                 $paymentCount += $customer->payments()->count();
 
-                $customer->delete();
+                $this->purge($customer);
             }
         });
 
         return back()->with('status', sprintf(
-            '%d pelanggan dihapus beserta %d tagihan dan %d riwayat pembayaran.',
+            '%d pelanggan dihapus permanen beserta %d tagihan dan %d riwayat pembayaran.',
             $customers->count(),
             $invoiceCount,
             $paymentCount,

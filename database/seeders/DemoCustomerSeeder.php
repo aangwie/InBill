@@ -51,9 +51,11 @@ class DemoCustomerSeeder extends Seeder
             ['laptop-teknisi', 'Laptop Teknisi', '081200000002', 'DHCP Static', 0, Customer::SERVICE_DHCP, Customer::STATUS_ACTIVE, '192.168.88.12'],
         ];
 
-        foreach ($samples as [$number, $name, $wa, $package, $fee, $service, $status, $ip]) {
+        foreach ($samples as [$username, $name, $wa, $package, $fee, $service, $status, $ip]) {
+            // Identitas RouterOS = username; nomor internet dibangkitkan model
+            // dengan format kode mitra (3 digit) + 8 digit urutan.
             Customer::query()->firstOrCreate(
-                ['tenant_id' => $netindo->getKey(), 'internet_number' => $number],
+                ['tenant_id' => $netindo->getKey(), 'mikrotik_username' => $username],
                 [
                     'router_id' => $router->getKey(),
                     'name' => $name,
@@ -62,7 +64,6 @@ class DemoCustomerSeeder extends Seeder
                     'monthly_fee' => $fee,
                     'status' => $status,
                     'mikrotik_service_type' => $service,
-                    'mikrotik_username' => $number,
                     'mikrotik_profile' => $package,
                     'mikrotik_id' => '*'.Str::random(4),
                     'ip_address' => $ip,

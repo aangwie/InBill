@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\InvoiceController;
+use App\Http\Controllers\Api\PackageController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PaymentWebhookController;
 use App\Http\Controllers\Api\RouterController;
@@ -35,6 +37,22 @@ Route::prefix('auth')->name('api.auth.')->group(function (): void {
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('auth/me', [AuthController::class, 'me'])->name('api.auth.me');
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
+
+    /*
+    |----------------------------------------------------------------------
+    | Dashboard mobile
+    |----------------------------------------------------------------------
+    */
+    Route::get('dashboard', DashboardController::class)->name('api.dashboard');
+
+    /*
+    |----------------------------------------------------------------------
+    | Paket internet (dipakai form pelanggan)
+    |----------------------------------------------------------------------
+    */
+    Route::get('packages', [PackageController::class, 'index'])
+        ->middleware('permission:packages.view')
+        ->name('api.packages.index');
 
     /*
     |----------------------------------------------------------------------

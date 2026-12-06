@@ -60,4 +60,10 @@
     <p class="mt-6 text-center text-xs text-ink-muted">
         Aplikasi mobile? Gunakan endpoint <span class="font-semibold text-ink">POST /api/auth/login</span>.
     </p>
+
+    <p class="mt-3 text-center text-xs">
+        <a href="{{ route('home') }}" class="font-semibold text-primary hover:underline">
+            &larr; Kembali ke cek status pembayaran
+        </a>
+    </p>
 @endsection

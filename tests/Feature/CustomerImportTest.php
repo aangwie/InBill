@@ -8,12 +8,13 @@ use App\Models\Tenant;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\InteractsWithCustomerNumbers;
 use Tests\Support\InteractsWithMikroTik;
 use Tests\TestCase;
 
 class CustomerImportTest extends TestCase
 {
-    use InteractsWithMikroTik, RefreshDatabase;
+    use InteractsWithCustomerNumbers, InteractsWithMikroTik, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -67,7 +68,7 @@ class CustomerImportTest extends TestCase
     {
         [$tenant, $admin, $router] = $this->tenantWithAdmin();
 
-        Customer::factory()->forTenant($tenant)->create(['internet_number' => 'budi01']);
+        $this->customerWithUsername($tenant, 'budi01');
 
         $this->fakeMikroTik()->ppp = $this->pppFixtures();
 
@@ -83,7 +84,7 @@ class CustomerImportTest extends TestCase
         $this->assertCount(3, $rows);
         $this->assertTrue($rows[0]['is_duplicate']);
         $this->assertFalse($rows[0]['is_selectable']);
-        $this->assertSame('Nomor internet sudah terdaftar di sistem billing', $rows[0]['duplicate_reason']);
+        $this->assertSame('Username MikroTik sudah terdaftar di sistem billing', $rows[0]['duplicate_reason']);
         $this->assertFalse($rows[1]['is_duplicate']);
         $this->assertTrue($rows[1]['is_selectable']);
     }
@@ -168,7 +169,7 @@ class CustomerImportTest extends TestCase
         ])->assertRedirect(route('admin.customers.index'));
 
         $numbers = Customer::query()->forTenant($tenant->getKey())
-            ->pluck('internet_number')->sort()->values()->all();
+            ->pluck('mikrotik_username')->sort()->values()->all();
 
         $this->assertSame(['budi01', 'tono03'], $numbers);
     }
@@ -185,7 +186,7 @@ class CustomerImportTest extends TestCase
             'selected' => ['ppp:*1', 'ppp:*2', 'ppp:*3'],
         ]);
 
-        $budi = Customer::query()->forTenant($tenant->getKey())->where('internet_number', 'budi01')->firstOrFail();
+        $budi = Customer::query()->forTenant($tenant->getKey())->where('mikrotik_username', 'budi01')->firstOrFail();
 
         $this->assertSame('Budi Santoso', $budi->name);
         $this->assertSame('081234567890', $budi->whatsapp);
@@ -196,10 +197,10 @@ class CustomerImportTest extends TestCase
         $this->assertSame(Customer::STATUS_ACTIVE, $budi->status);
         $this->assertNotNull($budi->imported_at);
 
-        $siti = Customer::query()->forTenant($tenant->getKey())->where('internet_number', 'siti02')->firstOrFail();
+        $siti = Customer::query()->forTenant($tenant->getKey())->where('mikrotik_username', 'siti02')->firstOrFail();
         $this->assertSame('081298765432', $siti->whatsapp);
 
-        $tono = Customer::query()->forTenant($tenant->getKey())->where('internet_number', 'tono03')->firstOrFail();
+        $tono = Customer::query()->forTenant($tenant->getKey())->where('mikrotik_username', 'tono03')->firstOrFail();
         $this->assertSame(Customer::STATUS_INACTIVE, $tono->status);
     }
 
@@ -207,7 +208,7 @@ class CustomerImportTest extends TestCase
     {
         [$tenant, $admin, $router] = $this->tenantWithAdmin();
 
-        Customer::factory()->forTenant($tenant)->create(['internet_number' => 'budi01']);
+        $this->customerWithUsername($tenant, 'budi01');
 
         $this->fakeMikroTik()->ppp = $this->pppFixtures();
 
@@ -280,8 +281,8 @@ class CustomerImportTest extends TestCase
         $tenantB = Tenant::factory()->create();
 
         $adminA = User::factory()->admin()->forTenant($tenantA)->create();
-        Customer::factory()->forTenant($tenantA)->create(['internet_number' => 'punya-a', 'name' => 'Pelanggan A']);
-        Customer::factory()->forTenant($tenantB)->create(['internet_number' => 'punya-b', 'name' => 'Pelanggan B']);
+        Customer::factory()->forTenant($tenantA)->create(['name' => 'Pelanggan A']);
+        Customer::factory()->forTenant($tenantB)->create(['name' => 'Pelanggan B']);
 
         $this->actingAs($adminA)
             ->get(route('admin.customers.index'))
@@ -290,18 +291,22 @@ class CustomerImportTest extends TestCase
             ->assertDontSee('Pelanggan B');
     }
 
-    public function test_internet_number_is_unique_per_tenant_only(): void
+    /**
+     * Nomor internet unik **global**: kode mitra 3 digit menjadi prefiks,
+     * sehingga dua mitra tidak mungkin memakai nomor yang sama.
+     */
+    public function test_internet_numbers_are_globally_unique_with_tenant_prefix(): void
     {
         $tenantA = Tenant::factory()->create();
         $tenantB = Tenant::factory()->create();
 
-        Customer::factory()->forTenant($tenantA)->create(['internet_number' => 'budi01']);
-        Customer::factory()->forTenant($tenantB)->create(['internet_number' => 'budi01']);
+        $customerA = Customer::factory()->forTenant($tenantA)->create();
+        $customerB = Customer::factory()->forTenant($tenantB)->create();
 
-        $this->assertSame(
-            2,
-            Customer::query()->withoutTenantScope()->where('internet_number', 'budi01')->count()
-        );
+        $this->assertNotSame($customerA->internet_number, $customerB->internet_number);
+        $this->assertStringStartsWith($tenantA->numberPrefix(), $customerA->internet_number);
+        $this->assertStringStartsWith($tenantB->numberPrefix(), $customerB->internet_number);
+        $this->assertSame(2, Customer::query()->withoutTenantScope()->distinct()->count('internet_number'));
     }
 
     public function test_petugas_cannot_import_customers(): void
@@ -370,7 +375,6 @@ class CustomerImportTest extends TestCase
     {
         [, $admin, $router] = $this->tenantWithAdmin();
         $customer = Customer::factory()->onRouter($router)->create([
-            'internet_number' => 'form-01',
             'name' => 'Pelanggan Form',
         ]);
 
@@ -378,24 +382,25 @@ class CustomerImportTest extends TestCase
             ->get(route('admin.customers.create'))
             ->assertOk()
             ->assertSee('Nomor Internet')
+            ->assertSee('Generate')
             ->assertSee('Biaya Bulanan (Rp)');
 
         $this->actingAs($admin)
             ->get(route('admin.customers.edit', $customer))
             ->assertOk()
-            ->assertSee('form-01')
+            ->assertSee($customer->internet_number)
             ->assertSee('Pelanggan Form');
     }
 
     public function test_manual_customer_rejects_router_of_another_tenant(): void
     {
-        [, $admin] = $this->tenantWithAdmin();
+        [$tenant, $admin] = $this->tenantWithAdmin();
 
         $otherTenant = Tenant::factory()->create();
         $foreignRouter = Router::factory()->forTenant($otherTenant)->create();
 
         $this->actingAs($admin)->post(route('admin.customers.store'), [
-            'internet_number' => 'baru01',
+            'internet_number' => $this->internetNumberFor($tenant, 9),
             'name' => 'Pelanggan Baru',
             'status' => Customer::STATUS_ACTIVE,
             'mikrotik_service_type' => Customer::SERVICE_PPP,

@@ -33,7 +33,6 @@ class InvoiceManagementTest extends TestCase
         $admin = User::factory()->admin()->forTenant($tenant)->create();
         $customer = Customer::factory()->forTenant($tenant)->create([
             'name' => 'Budi Santoso',
-            'internet_number' => 'budi01',
             'monthly_fee' => 150000,
         ]);
 
@@ -53,7 +52,7 @@ class InvoiceManagementTest extends TestCase
             ->get(route('admin.invoices.index', ['year' => 2026, 'month' => 7]))
             ->assertOk()
             ->assertSee('Budi Santoso')
-            ->assertSee('budi01')
+            ->assertSee($customer->internet_number)
             ->assertSee('Rp 200.000')
             ->assertSee('Rp 50.000')
             ->assertSee('Belum Bayar');
@@ -140,7 +139,6 @@ class InvoiceManagementTest extends TestCase
         $tenantB = Tenant::factory()->create();
         $customerB = Customer::factory()->forTenant($tenantB)->create([
             'name' => 'Pelanggan Mitra B',
-            'internet_number' => 'milik-b',
         ]);
 
         Invoice::factory()->forCustomer($customerA)->period(2026, 7)->create();
@@ -149,7 +147,7 @@ class InvoiceManagementTest extends TestCase
         $this->actingAs($adminA)
             ->get(route('admin.invoices.index', ['year' => 2026, 'month' => 7]))
             ->assertOk()
-            ->assertSee('budi01')
+            ->assertSee($customerA->internet_number)
             ->assertDontSee('Pelanggan Mitra B');
     }
 

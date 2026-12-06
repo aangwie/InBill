@@ -71,7 +71,7 @@ class AuthController extends Controller
             'message' => 'Login berhasil.',
             'token' => $token,
             'token_type' => 'Bearer',
-            'user' => new UserResource($user->load(['tenant', 'roles'])),
+            'user' => new UserResource($user->load(['tenant', 'roles', 'permissions'])),
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\PackageRequest;
@@ -22,7 +23,7 @@ use Illuminate\View\View;
  */
 class PackageController extends Controller
 {
-    use HandlesDataTable, RequiresTenantContext;
+    use HandlesDataTable, PurgesRecords, RequiresTenantContext;
 
     public function index(Request $request): View
     {
@@ -144,7 +145,7 @@ class PackageController extends Controller
     }
 
     /**
-     * Hapus massal paket.
+     * Hapus massal paket (permanen).
      */
     public function bulkDestroy(Request $request): RedirectResponse
     {
@@ -161,10 +162,10 @@ class PackageController extends Controller
         DB::transaction(function () use ($packages): void {
             foreach ($packages as $package) {
                 $package->customers()->update(['package_id' => null]);
-                $package->delete();
+                $this->purge($package);
             }
         });
 
-        return back()->with('status', $packages->count().' paket dihapus. Pelanggan terkait tetap menyimpan harga terakhirnya.');
+        return back()->with('status', $packages->count().' paket dihapus permanen. Pelanggan terkait tetap menyimpan harga terakhirnya.');
     }
 }

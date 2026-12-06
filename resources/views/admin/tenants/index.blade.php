@@ -22,7 +22,7 @@
 
             <div data-datatable-bulk
                  data-action="{{ route('admin.tenants.bulk') }}"
-                 data-confirm="Hapus mitra yang dipilih? Mitra yang masih memiliki pengguna akan dilewati.">
+                 data-confirm="Hapus permanen mitra yang dipilih? Mitra yang masih memiliki pengguna akan dilewati.">
 
                 <x-datatable-bulkbar :total="$tenants->total()" label="Hapus Mitra" />
 

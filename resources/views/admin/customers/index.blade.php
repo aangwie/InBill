@@ -87,7 +87,7 @@
             <div @if ($canManage)
                      data-datatable-bulk
                      data-action="{{ route('admin.customers.bulk') }}"
-                     data-confirm="Hapus pelanggan yang dipilih? Seluruh tagihan, tunggakan, dan riwayat pembayarannya ikut terhapus."
+                     data-confirm="Hapus permanen pelanggan yang dipilih? Seluruh tagihan, tunggakan, dan riwayat pembayarannya ikut terhapus dari database."
                  @endif>
 
                 @if ($canManage)
@@ -185,7 +185,14 @@
                                         </div>
                                     </div>
                                 </td>
-                                <td><span class="font-mono text-xs text-ink">{{ $customer->internet_number }}</span></td>
+                                <td>
+                                    <span class="font-mono text-xs text-ink">{{ $customer->internetNumberLabel() }}</span>
+                                    @if ($customer->mikrotik_username && $customer->mikrotik_username !== $customer->internet_number)
+                                        <span class="mt-0.5 block text-[11px] text-ink-muted">
+                                            MikroTik: {{ $customer->mikrotik_username }}
+                                        </span>
+                                    @endif
+                                </td>
                                 <td><span class="{{ $serviceClass }}">{{ $customer->serviceTypeLabel() }}</span></td>
                                 <td class="text-xs text-ink-muted">
                                     {{ $customer->package_name ?? '—' }}

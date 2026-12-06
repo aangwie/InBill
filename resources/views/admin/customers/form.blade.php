@@ -4,7 +4,7 @@
 
 @section('title', $isEdit ? 'Ubah Pelanggan' : 'Tambah Pelanggan')
 @section('heading', $isEdit ? 'Ubah Pelanggan' : 'Tambah Pelanggan')
-@section('subheading', 'Nomor internet harus unik di dalam mitra Anda')
+@section('subheading', 'Nomor internet = kode mitra 3 digit + 8 digit angka')
 
 @section('content')
     <div class="mx-auto max-w-3xl space-y-4">
@@ -38,12 +38,45 @@
                 @endif
 
                 <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
+                    <div class="sm:col-span-2">
                         <label for="internet_number" class="field-label">Nomor Internet</label>
-                        <input id="internet_number" name="internet_number" type="text" class="field-input font-mono"
-                               value="{{ old('internet_number', $customer->internet_number) }}"
-                               placeholder="contoh: budi01" required>
-                        <p class="mt-1 text-[11px] text-ink-muted">Username PPPoE / Hotspot, atau hostname DHCP.</p>
+
+                        <div class="flex flex-wrap items-stretch gap-2">
+                            {{-- Prefiks kode mitra (3 digit) tidak dapat diubah --}}
+                            <span class="inline-flex items-center rounded-xl border border-line bg-canvas px-3.5 font-mono text-sm font-semibold text-ink"
+                                  title="Kode mitra">
+                                {{ $numberPrefix }}
+                            </span>
+
+                            {{-- Hanya 8 digit angka; kode mitra ditampilkan di kiri input --}}
+                            <input id="internet_number" name="internet_number" type="text" inputmode="numeric"
+                                   class="field-input max-w-44 font-mono tracking-widest"
+                                   maxlength="{{ \App\Support\InternetNumber::DIGITS_LENGTH }}" autocomplete="off"
+                                   value="{{ \App\Support\InternetNumber::inputDigits(old('internet_number', $numberDigits)) }}"
+                                   placeholder="00000001"
+                                   data-number-input data-number-prefix="{{ $numberPrefix }}"
+                                   data-number-length="{{ \App\Support\InternetNumber::DIGITS_LENGTH }}">
+
+                            <button type="button" class="btn-ghost" data-generate-number
+                                    data-suggestion-url="{{ route('admin.customers.number-suggestion') }}">
+                                Generate
+                            </button>
+                        </div>
+
+                        <p class="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                            Nomor lengkap:
+                            <span class="font-mono font-semibold text-ink" data-number-preview>
+                                {{ $customer->exists ? $customer->internet_number : $suggestedNumber }}
+                            </span>
+                            <br>
+                            Isi <span class="font-semibold text-ink">8 digit angka</span> saja
+                            (kode mitra <span class="font-semibold text-ink">{{ $numberPrefix }}</span>
+                            otomatis ditambahkan). Tombol
+                            <span class="font-semibold text-ink">Generate</span> mengisi 8 digit
+                            <span class="font-semibold text-ink">acak</span> sekaligus yang belum dipakai
+                            pelanggan Anda; kosongkan untuk dibuat otomatis saat disimpan. Nomor yang sudah
+                            pernah dipakai tidak dapat digunakan lagi, termasuk oleh mitra lain.
+                        </p>
                     </div>
 
                     <div>
@@ -176,24 +209,123 @@
             const nameInput = document.getElementById('package_name');
             const feeInput = document.getElementById('monthly_fee');
 
-            if (!select || !nameInput || !feeInput) {
+            if (select && nameInput && feeInput) {
+                // Mengisi nama paket & biaya bulanan dari paket yang dipilih.
+                select.addEventListener('change', () => {
+                    const option = select.selectedOptions[0];
+
+                    if (!option || option.value === '') {
+                        return;
+                    }
+
+                    if (option.dataset.name) {
+                        nameInput.value = option.dataset.name;
+                    }
+
+                    if (option.dataset.fee) {
+                        feeInput.value = option.dataset.fee;
+                    }
+                });
+            }
+
+            /*
+             * Nomor internet: kode mitra (3 digit) + 8 digit angka.
+             *
+             * Input hanya menampung 8 digit angka; kode mitra ditampilkan
+             * sebagai prefiks di kiri. Bila admin menempelkan nomor lengkap
+             * (11 digit), prefiksnya dibuang dan 8 digit terakhir yang dipakai.
+             */
+            const numberInput = document.querySelector('[data-number-input]');
+            const preview = document.querySelector('[data-number-preview]');
+            const generate = document.querySelector('[data-generate-number]');
+
+            if (!numberInput) {
                 return;
             }
 
-            // Mengisi nama paket & biaya bulanan dari paket yang dipilih.
-            select.addEventListener('change', () => {
-                const option = select.selectedOptions[0];
+            const prefix = numberInput.dataset.numberPrefix ?? '';
+            const length = Number(numberInput.dataset.numberLength) || 8;
 
-                if (!option || option.value === '') {
+            /**
+             * Ambil tepat `length` digit dari nilai apa pun.
+             *
+             * Nilai 11 digit (nomor lengkap) diambil 8 digit terakhirnya agar
+             * tidak pernah ada lebih dari 8 karakter di dalam input.
+             */
+            const toDigits = (raw) => {
+                const digits = String(raw ?? '').replace(/\D+/g, '');
+
+                return digits.length > length ? digits.slice(-length) : digits;
+            };
+
+            const fullNumber = () => {
+                const digits = toDigits(numberInput.value);
+
+                if (digits === '') {
+                    return 'otomatis saat disimpan';
+                }
+
+                return prefix + digits.padStart(length, '0');
+            };
+
+            const refreshPreview = () => {
+                if (preview) {
+                    preview.textContent = fullNumber();
+                }
+            };
+
+            // Jaga input tetap 8 digit saat mengetik maupun menempel.
+            numberInput.addEventListener('input', () => {
+                const clean = toDigits(numberInput.value);
+
+                if (numberInput.value !== clean) {
+                    numberInput.value = clean;
+                }
+
+                refreshPreview();
+            });
+
+            refreshPreview();
+
+            if (!generate) {
+                return;
+            }
+
+            // Minta nomor acak ke server (angka yang sudah terpakai dilewati).
+            generate.addEventListener('click', async () => {
+                const url = generate.dataset.suggestionUrl;
+
+                if (!url) {
                     return;
                 }
 
-                if (option.dataset.name) {
-                    nameInput.value = option.dataset.name;
-                }
+                generate.disabled = true;
 
-                if (option.dataset.fee) {
-                    feeInput.value = option.dataset.fee;
+                try {
+                    const response = await fetch(url, {
+                        headers: { Accept: 'application/json' },
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                    });
+
+                    if (!response.ok) {
+                        return;
+                    }
+
+                    const data = await response.json();
+
+                    // `digits` sudah 8 digit dari server; `number` (11 digit)
+                    // dipakai sebagai cadangan dan dipotong oleh toDigits().
+                    const digits = toDigits(data.digits ?? data.number);
+
+                    if (digits !== '') {
+                        numberInput.value = digits.padStart(length, '0');
+                        refreshPreview();
+                    }
+                } catch (error) {
+                    // Abaikan: admin tetap dapat mengetik angka secara manual.
+                } finally {
+                    generate.disabled = false;
                 }
             });
         })();

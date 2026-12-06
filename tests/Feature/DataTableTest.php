@@ -205,8 +205,9 @@ class DataTableTest extends TestCase
             ->delete(route('admin.claims.bulk'), ['ids' => [$pending->getKey(), $paid->getKey()]])
             ->assertRedirect();
 
-        $this->assertSoftDeleted('settlements', ['id' => $pending->getKey()]);
-        $this->assertNotSoftDeleted('settlements', ['id' => $paid->getKey()]);
+        // Bulk delete = hard delete: baris benar-benar hilang dari database.
+        $this->assertDatabaseMissing('settlements', ['id' => $pending->getKey()]);
+        $this->assertDatabaseHas('settlements', ['id' => $paid->getKey()]);
         $this->assertNull($payment->fresh()->settlement_id);
         $this->assertTrue($payment->fresh()->isClaimable());
     }
@@ -291,7 +292,8 @@ class DataTableTest extends TestCase
             ->delete(route('admin.arrears.bulk'), ['ids' => [$customer->getKey()]])
             ->assertRedirect();
 
-        $this->assertSoftDeleted('invoices', ['id' => $open->getKey()]);
-        $this->assertNotSoftDeleted('invoices', ['id' => $paid->getKey()]);
+        // Invoice terbuka terhapus permanen; invoice lunas tidak disentuh.
+        $this->assertDatabaseMissing('invoices', ['id' => $open->getKey()]);
+        $this->assertDatabaseHas('invoices', ['id' => $paid->getKey()]);
     }
 }

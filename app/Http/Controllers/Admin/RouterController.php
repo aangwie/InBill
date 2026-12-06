@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\MikroTikException;
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\RouterRequest;
@@ -18,7 +19,7 @@ use Illuminate\View\View;
 
 class RouterController extends Controller
 {
-    use HandlesDataTable, RequiresTenantContext;
+    use HandlesDataTable, PurgesRecords, RequiresTenantContext;
 
     /**
      * Super Admin melihat seluruh router lintas mitra; Admin/Petugas hanya
@@ -140,8 +141,8 @@ class RouterController extends Controller
     }
 
     /**
-     * Hapus massal router. Pelanggan yang terkait tetap tersimpan, hanya
-     * dilepas dari perangkat yang dihapus.
+     * Hapus massal router (permanen). Pelanggan yang terkait tetap tersimpan,
+     * hanya dilepas dari perangkat yang dihapus.
      */
     public function bulkDestroy(Request $request): RedirectResponse
     {
@@ -158,11 +159,11 @@ class RouterController extends Controller
         DB::transaction(function () use ($routers): void {
             foreach ($routers as $router) {
                 $router->customers()->update(['router_id' => null]);
-                $router->delete();
+                $this->purge($router);
             }
         });
 
-        return back()->with('status', $routers->count().' router dihapus. Pelanggan terkait tetap tersimpan.');
+        return back()->with('status', $routers->count().' router dihapus permanen. Pelanggan terkait tetap tersimpan.');
     }
 
     /**

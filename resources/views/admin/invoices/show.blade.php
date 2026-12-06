@@ -357,6 +357,41 @@
             </div>
         @endif
 
+        {{-- Koreksi status & pengingat WhatsApp --}}
+        @php($canRevert = $invoice->isPaid() && auth()->user()?->can('invoices.manage'))
+        @if ($canManage && ($canRevert || ! $invoice->isPaid()))
+            <div class="card p-5">
+                <h3 class="card-title">Tindakan Tagihan</h3>
+                <div class="mt-3 flex flex-wrap items-center gap-3">
+                    @if ($canRevert)
+                        <form method="POST" action="{{ route('admin.invoices.revert', $invoice) }}"
+                              onsubmit="return confirm('Batalkan status lunas? Pembayaran terkait diarsipkan dan tagihan kembali belum bayar.');">
+                            @csrf
+                            <button type="submit" class="btn-ghost">Batalkan Status Lunas</button>
+                        </form>
+                        <p class="text-[11px] text-ink-muted">
+                            Dipakai bila pembayaran tercatat pada tagihan yang salah.
+                        </p>
+                    @else
+                        <form method="POST" action="{{ route('admin.invoices.reminder', $invoice) }}">
+                            @csrf
+                            <button type="submit" class="btn-accent" @disabled(! $whatsappConnected)>
+                                Kirim Pengingat WhatsApp
+                            </button>
+                        </form>
+                        <p class="text-[11px] text-ink-muted">
+                            @if ($whatsappConnected)
+                                Pengingat dikirim dari nomor WhatsApp mitra ini ke
+                                {{ $invoice->customer?->whatsapp ?? 'nomor pelanggan' }}.
+                            @else
+                                WhatsApp mitra belum terhubung — buka menu WhatsApp lalu scan QR terlebih dahulu.
+                            @endif
+                        </p>
+                    @endif
+                </div>
+            </div>
+        @endif
+
         <div class="flex flex-wrap gap-2">
             <a href="{{ route('admin.invoices.index', ['month' => $invoice->period_month, 'year' => $invoice->period_year]) }}"
                class="btn-ghost">Kembali ke Daftar</a>

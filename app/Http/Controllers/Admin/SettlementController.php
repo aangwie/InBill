@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SettlementRequest;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class SettlementController extends Controller
 {
-    use HandlesDataTable, RequiresTenantContext;
+    use HandlesDataTable, PurgesRecords, RequiresTenantContext;
 
     public function index(Request $request, SettlementService $settlements): View
     {
@@ -65,7 +66,7 @@ class SettlementController extends Controller
     }
 
     /**
-     * Hapus massal klaim.
+     * Hapus massal klaim (permanen).
      *
      * Pembayaran yang tertaut dilepas kembali (settlement_id = null) agar dana
      * gateway tidak "hilang" dari perhitungan dan dapat diklaim ulang.
@@ -98,12 +99,12 @@ class SettlementController extends Controller
                     ->where('settlement_id', $claim->getKey())
                     ->update(['settlement_id' => null, 'updated_at' => now()]);
 
-                $claim->delete();
+                $this->purge($claim);
                 $deleted++;
             }
         });
 
-        $message = $deleted.' klaim dihapus dan pembayarannya dilepas untuk diklaim ulang.';
+        $message = $deleted.' klaim dihapus permanen dan pembayarannya dilepas untuk diklaim ulang.';
 
         if ($blocked > 0) {
             $message .= ' '.$blocked.' klaim dilewati karena sudah ditransfer.';

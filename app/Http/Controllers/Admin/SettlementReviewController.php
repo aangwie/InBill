@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SettlementReviewRequest;
 use App\Models\Payment;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class SettlementReviewController extends Controller
 {
-    use HandlesDataTable;
+    use HandlesDataTable, PurgesRecords;
 
     public function index(Request $request, SettlementService $settlements): View
     {
@@ -76,7 +77,7 @@ class SettlementReviewController extends Controller
     }
 
     /**
-     * Hapus massal klaim (Super Admin).
+     * Hapus massal klaim (permanen) oleh Super Admin.
      *
      * Pembayaran yang tertaut dilepas kembali agar dapat diklaim ulang oleh
      * mitra. Klaim berstatus "Sudah Ditransfer" dilindungi karena merupakan
@@ -108,12 +109,12 @@ class SettlementReviewController extends Controller
                     ->where('settlement_id', $claim->getKey())
                     ->update(['settlement_id' => null, 'updated_at' => now()]);
 
-                $claim->delete();
+                $this->purge($claim);
                 $deleted++;
             }
         });
 
-        $message = $deleted.' klaim dihapus dan pembayarannya dilepas untuk diklaim ulang.';
+        $message = $deleted.' klaim dihapus permanen dan pembayarannya dilepas untuk diklaim ulang.';
 
         if ($blocked > 0) {
             $message .= ' '.$blocked.' klaim dilewati karena sudah ditransfer.';

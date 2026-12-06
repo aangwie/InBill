@@ -38,7 +38,7 @@ class CustomerImportService
     public function preview(Router $router, ImportOptions $options): array
     {
         $rows = $this->fetchRows($router, $options);
-        $existing = $this->existingNumbers((int) $router->tenant_id);
+        $existing = $this->existingIdentities((int) $router->tenant_id);
         $packageMap = $this->packageMap((int) $router->tenant_id);
         $seenInBatch = [];
         $preview = [];
@@ -47,14 +47,14 @@ class CustomerImportService
             $normalized = Str::lower($row->internetNumber);
 
             $isDuplicate = isset($existing[$normalized]);
-            $reason = $isDuplicate ? 'Nomor internet sudah terdaftar di sistem billing' : null;
+            $reason = $isDuplicate ? 'Username MikroTik sudah terdaftar di sistem billing' : null;
             $existingId = $existing[$normalized] ?? null;
 
             // Nomor yang sama muncul lebih dari sekali dalam satu batch router
             // (mis. nama user PPP dan Hotspot identik) hanya boleh dipilih sekali.
             if (! $isDuplicate && isset($seenInBatch[$normalized])) {
                 $isDuplicate = true;
-                $reason = 'Nomor internet ganda di dalam data router';
+                $reason = 'Username ganda di dalam data router';
             }
 
             $seenInBatch[$normalized] = true;
@@ -123,7 +123,7 @@ class CustomerImportService
         return $this->context->run($router->tenant_id, function () use ($router, $options, $selectedKeys, $package): ImportResult {
             $rows = $this->fetchRows($router, $options);
             $selected = array_flip($selectedKeys);
-            $existing = $this->existingNumbers((int) $router->tenant_id);
+            $existing = $this->existingIdentities((int) $router->tenant_id);
             $packageMap = $this->packageMap((int) $router->tenant_id);
 
             $created = 0;
@@ -142,7 +142,7 @@ class CustomerImportService
                 if (isset($existing[$normalized])) {
                     $skipped++;
                     $messages[] = sprintf(
-                        '%s (%s) dilewati: nomor internet sudah terdaftar.',
+                        '%s (%s) dilewati: username MikroTik sudah terdaftar.',
                         $row->internetNumber,
                         $row->serviceLabel()
                     );
@@ -266,22 +266,27 @@ class CustomerImportService
     }
 
     /**
-     * Peta nomor internet (huruf kecil) → id pelanggan milik tenant.
+     * Peta identitas MikroTik (huruf kecil) → id pelanggan milik tenant.
      *
-     * Pelanggan yang sudah di-soft-delete tetap dihitung karena unique index
-     * database juga masih memblokir nomor tersebut.
+     * Sejak nomor internet memakai format kode mitra + 8 digit, identitas
+     * sebuah perangkat RouterOS adalah `mikrotik_username`. Nomor internet lama
+     * tetap disertakan agar data sebelum migrasi tidak terimpor dua kali.
+     *
+     * Pelanggan yang sudah di-soft-delete tetap dihitung.
      *
      * @return array<string, int>
      */
-    protected function existingNumbers(int $tenantId): array
+    protected function existingIdentities(int $tenantId): array
     {
         return Customer::query()
             ->forTenant($tenantId)
             ->withTrashed()
-            ->get(['id', 'internet_number'])
-            ->mapWithKeys(fn (Customer $customer): array => [
+            ->get(['id', 'internet_number', 'mikrotik_username'])
+            ->flatMap(fn (Customer $customer): array => [
+                Str::lower((string) $customer->mikrotik_username) => (int) $customer->getKey(),
                 Str::lower((string) $customer->internet_number) => (int) $customer->getKey(),
             ])
+            ->filter(fn (int $id, string $key): bool => $key !== '')
             ->all();
     }
 }

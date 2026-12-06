@@ -3,7 +3,10 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\Customer;
+use App\Services\Customers\InternetNumberGenerator;
+use App\Support\InternetNumber;
 use App\Support\TenantContext;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,16 +23,42 @@ class CustomerRequest extends FormRequest
     public function rules(): array
     {
         $tenantId = app(TenantContext::class)->id();
+        $tenant = app(TenantContext::class)->tenant();
+        $code = $tenant?->numberPrefix() ?? '000';
+        $generator = app(InternetNumberGenerator::class);
 
         /** @var Customer|null $customer */
         $customer = $this->route('customer');
 
         return [
+            /*
+             * Nomor internet = kode mitra (3 digit) + 8 digit angka.
+             * Kosong = dibangkitkan otomatis; terisi = dipakai apa adanya
+             * selama formatnya benar dan belum pernah dipakai.
+             */
             'internet_number' => [
-                'required', 'string', 'max:100',
-                Rule::unique('customers', 'internet_number')
-                    ->where(fn ($query) => $query->where('tenant_id', $tenantId))
-                    ->ignore($customer?->getKey()),
+                'nullable', 'string', 'max:20',
+                function (string $attribute, mixed $value, Closure $fail) use ($code, $generator, $customer): void {
+                    if (InternetNumber::digitsOnly((string) $value) === '') {
+                        return;
+                    }
+
+                    $number = InternetNumber::compose($code, (string) $value);
+
+                    if ($number === null) {
+                        $fail(sprintf(
+                            'Nomor internet harus 8 digit angka (otomatis diawali kode mitra %s), contoh: %s.',
+                            $code,
+                            InternetNumber::format($code, 1),
+                        ));
+
+                        return;
+                    }
+
+                    if (! $generator->isAvailable($number, $customer?->getKey())) {
+                        $fail('Nomor internet '.$number.' sudah pernah dipakai. Kode dan angka yang sudah terpakai tidak dapat digunakan lagi.');
+                    }
+                },
             ],
             'name' => ['required', 'string', 'max:150'],
             'whatsapp' => ['nullable', 'string', 'max:32'],
@@ -60,8 +89,6 @@ class CustomerRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'internet_number.required' => 'Nomor internet wajib diisi.',
-            'internet_number.unique' => 'Nomor internet tersebut sudah terdaftar pada mitra Anda.',
             'name.required' => 'Nama pelanggan wajib diisi.',
             'status.required' => 'Status pelanggan wajib dipilih.',
             'mikrotik_service_type.required' => 'Tipe layanan MikroTik wajib dipilih.',

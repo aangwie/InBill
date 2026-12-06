@@ -11,7 +11,7 @@
  *  4. Select filter (mis. jumlah baris per halaman) langsung submit.
  */
 
-const CONFIRM_DEFAULT = 'Hapus semua data yang dipilih? Tindakan ini tidak dapat dibatalkan.';
+const CONFIRM_DEFAULT = 'Hapus permanen semua data yang dipilih? Data akan hilang dari database dan tidak dapat dibatalkan.';
 
 function csrfToken() {
     return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';

@@ -45,7 +45,7 @@
 
             <div data-datatable-bulk
                  data-action="{{ route('admin.arrears.bulk') }}"
-                 data-confirm="Hapus tunggakan pelanggan yang dipilih? Tagihan terbuka mereka akan dihapus.">
+                 data-confirm="Hapus permanen tunggakan pelanggan yang dipilih? Tagihan terbuka mereka akan dihapus dari database.">
 
                 @if ($canManage)
                     <x-datatable-bulkbar :total="$rows->total()" label="Hapus Tunggakan" />

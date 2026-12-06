@@ -45,7 +45,7 @@
 
             <div data-datatable-bulk
                  data-action="{{ route('admin.routers.bulk') }}"
-                 data-confirm="Hapus router yang dipilih? Data pelanggan tetap tersimpan.">
+                 data-confirm="Hapus permanen router yang dipilih? Data pelanggan tetap tersimpan.">
 
                 @if ($canManage)
                     <x-datatable-bulkbar :total="$routers->total()" label="Hapus Router" />

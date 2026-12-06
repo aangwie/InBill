@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
@@ -15,7 +17,7 @@ use Illuminate\View\View;
  */
 class TenantController extends Controller
 {
-    use HandlesDataTable;
+    use HandlesDataTable, PurgesRecords;
 
     public function index(Request $request): View
     {
@@ -51,7 +53,7 @@ class TenantController extends Controller
     }
 
     /**
-     * Hapus massal mitra (Super Admin).
+     * Hapus massal mitra (permanen) oleh Super Admin.
      *
      * Mitra yang masih memiliki pengguna aktif tidak dihapus agar akun tidak
      * kehilangan konteks; pengguna harus dipindahkan/dihapus lebih dulu.
@@ -69,18 +71,20 @@ class TenantController extends Controller
         $deleted = 0;
         $blocked = [];
 
-        foreach ($tenants as $tenant) {
-            if ($tenant->users_count > 0) {
-                $blocked[] = $tenant->name;
+        DB::transaction(function () use ($tenants, &$deleted, &$blocked): void {
+            foreach ($tenants as $tenant) {
+                if ($tenant->users_count > 0) {
+                    $blocked[] = $tenant->name;
 
-                continue;
+                    continue;
+                }
+
+                $this->purge($tenant);
+                $deleted++;
             }
+        });
 
-            $tenant->delete();
-            $deleted++;
-        }
-
-        $message = $deleted.' mitra dihapus.';
+        $message = $deleted.' mitra dihapus permanen.';
 
         if ($blocked !== []) {
             $message .= ' '.count($blocked).' mitra dilewati karena masih memiliki pengguna ('

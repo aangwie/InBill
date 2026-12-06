@@ -29,5 +29,8 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <!-- Gateway WhatsApp dikosongkan agar pengujian tidak memanggil jaringan. -->
+        <env name="WHATSAPP_GATEWAY_URL" value=""/>
+        <env name="WHATSAPP_GATEWAY_KEY" value=""/>
     </php>
 </phpunit>

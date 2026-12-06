@@ -77,4 +77,26 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | WhatsApp Gateway (Baileys — gateway.billnesia.com)
+    |--------------------------------------------------------------------------
+    | Satu gateway melayani banyak perangkat (`device_id`), satu per mitra.
+    | Super Admin hanya perlu mengisi base URL; admin mitra cukup scan QR.
+    |
+    | Endpoint yang dipakai (lihat server.js):
+    |   GET  {base}/health
+    |   GET  {base}/qr/{deviceId}?force=true
+    |   GET  {base}/status/{deviceId}
+    |   POST {base}/send              {device_id, nomor_penerima, pesan, api_key}
+    |   POST {base}/disconnect/{deviceId}
+    */
+
+    'whatsapp' => [
+        'base_url' => env('WHATSAPP_GATEWAY_URL', 'https://gateway.billnesia.com'),
+        'api_key' => env('WHATSAPP_GATEWAY_KEY'),
+        'country_code' => env('WHATSAPP_COUNTRY_CODE', '62'),
+        'timeout' => (int) env('WHATSAPP_GATEWAY_TIMEOUT', 20),
+    ],
+
 ];

@@ -117,7 +117,7 @@
 
             <div data-datatable-bulk
                  data-action="{{ route('admin.settlements.review.bulk') }}"
-                 data-confirm="Hapus klaim yang dipilih? Pembayarannya dilepas agar mitra dapat mengajukan ulang.">
+                     data-confirm="Hapus permanen klaim yang dipilih? Pembayarannya dilepas agar mitra dapat mengajukan ulang.">
 
                 <x-datatable-bulkbar :total="$claims->total()" label="Hapus Klaim" />
 

@@ -32,7 +32,6 @@ class InvoiceApiTest extends TestCase
         $admin = User::factory()->admin()->forTenant($tenant)->create();
         $customer = Customer::factory()->forTenant($tenant)->create([
             'name' => 'Budi Santoso',
-            'internet_number' => 'budi01',
             'monthly_fee' => 150000,
         ]);
 
@@ -58,7 +57,7 @@ class InvoiceApiTest extends TestCase
         $this->getJson('/api/invoices?year=2026&month=7')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.customer.internet_number', 'budi01')
+            ->assertJsonPath('data.0.customer.internet_number', $customer->internet_number)
             ->assertJsonPath('data.0.period.label', 'Juli 2026')
             ->assertJsonPath('data.0.base_amount', 150000)
             ->assertJsonPath('data.0.arrears_amount', 50000)
@@ -113,7 +112,7 @@ class InvoiceApiTest extends TestCase
 
     public function test_api_arrears_report_returns_customer_breakdown(): void
     {
-        $this->tenantWithAdmin();
+        [, , $customer] = $this->tenantWithAdmin();
 
         $this->travelTo(Carbon::parse('2026-07-15 10:00:00'));
 
@@ -131,7 +130,7 @@ class InvoiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('summary.customers', 1)
             ->assertJsonPath('summary.total_amount', 150000)
-            ->assertJsonPath('data.0.internet_number', 'budi01');
+            ->assertJsonPath('data.0.internet_number', $customer->internet_number);
     }
 
     public function test_api_cannot_show_invoice_of_another_tenant(): void

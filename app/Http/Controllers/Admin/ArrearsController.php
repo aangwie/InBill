@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -22,7 +23,7 @@ use Illuminate\View\View;
  */
 class ArrearsController extends Controller
 {
-    use HandlesDataTable;
+    use HandlesDataTable, PurgesRecords;
 
     public function index(Request $request, ArrearsService $arrears): View
     {
@@ -74,7 +75,7 @@ class ArrearsController extends Controller
     }
 
     /**
-     * Hapus tunggakan pelanggan terpilih.
+     * Hapus tunggakan pelanggan terpilih (permanen).
      *
      * Tunggakan bukan tabel tersendiri: nilainya berasal dari invoice yang
      * masih terbuka. Menghapus baris tunggakan berarti menghapus invoice
@@ -101,8 +102,8 @@ class ArrearsController extends Controller
                 ->get();
 
             foreach ($invoices as $invoice) {
-                $invoice->payments()->delete();
-                $invoice->delete();
+                $invoice->payments()->forceDelete();
+                $this->purge($invoice);
                 $deleted++;
             }
         });
@@ -110,7 +111,7 @@ class ArrearsController extends Controller
         $customers = Customer::query()->whereIn('id', $ids)->count();
 
         return back()->with('status', sprintf(
-            'Tunggakan %d pelanggan dihapus (%d tagihan terbuka).',
+            'Tunggakan %d pelanggan dihapus permanen (%d tagihan terbuka).',
             $customers,
             $deleted,
         ));

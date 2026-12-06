@@ -6,6 +6,7 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\WhatsApp\WhatsAppNotifier;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,10 @@ use Throwable;
  */
 class PaymentService
 {
-    public function __construct(protected GatewayManager $gateways) {}
+    public function __construct(
+        protected GatewayManager $gateways,
+        protected WhatsAppNotifier $whatsapp,
+    ) {}
 
     /**
      * Catat pembayaran tunai / transfer yang diterima petugas atau admin.
@@ -57,7 +61,7 @@ class PaymentService
             $proofPath = $this->storeProof($data['proof'], (int) $invoice->tenant_id);
         }
 
-        return DB::transaction(function () use ($invoice, $method, $amount, $proofPath, $data, $collector): Payment {
+        $payment = DB::transaction(function () use ($invoice, $method, $amount, $proofPath, $data, $collector): Payment {
             $paidAt = now();
 
             $payment = Payment::query()->create([
@@ -79,6 +83,13 @@ class PaymentService
 
             return $payment;
         });
+
+        // Notifikasi "sudah bayar" ke pelanggan (bila sesi WA mitra aktif).
+        // Dijalankan setelah transaksi selesai agar kegagalan gateway tidak
+        // membatalkan pencatatan pembayaran.
+        $this->whatsapp->notifyPaid($invoice->fresh());
+
+        return $payment;
     }
 
     /**
@@ -197,6 +208,11 @@ class PaymentService
                     $invoice->applyPayment($amount, $paidAt);
                 }
 
+                // Kabari pelanggan bahwa pembayaran gateway sudah diterima.
+                if ($invoice !== null) {
+                    $this->whatsapp->notifyPaid($invoice->fresh());
+                }
+
                 return $payment;
             });
         }
@@ -291,10 +307,12 @@ class PaymentService
      * tagihan dihitung ulang (kembali menjadi belum bayar / tunggakan bila
      * total terbayar tidak lagi menutup tagihan). Tanpa ini, menghapus riwayat
      * pembayaran akan membuat laporan kas masuk tidak sinkron dengan tagihan.
+     *
+     * @param  bool  $force  hapus permanen (dipakai aksi massal)
      */
-    public function deleteWithReversal(Payment $payment): void
+    public function deleteWithReversal(Payment $payment, bool $force = false): void
     {
-        DB::transaction(function () use ($payment): void {
+        DB::transaction(function () use ($payment, $force): void {
             $invoice = $payment->invoice;
 
             if ($invoice !== null && $payment->isPaid()) {
@@ -310,6 +328,12 @@ class PaymentService
                             : Invoice::STATUS_UNPAID),
                     'paid_at' => $fullyPaid ? $invoice->paid_at : null,
                 ])->save();
+            }
+
+            if ($force) {
+                $payment->forceDelete();
+
+                return;
             }
 
             $payment->delete();

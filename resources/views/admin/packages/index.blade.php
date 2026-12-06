@@ -78,7 +78,7 @@
             <div @if ($canManage)
                      data-datatable-bulk
                      data-action="{{ route('admin.packages.bulk') }}"
-                     data-confirm="Hapus paket yang dipilih? Pelanggan terkait tetap menyimpan harga terakhirnya."
+                     data-confirm="Hapus permanen paket yang dipilih? Pelanggan terkait tetap menyimpan harga terakhirnya."
                  @endif>
 
                 @if ($canManage)

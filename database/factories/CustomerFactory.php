@@ -22,7 +22,9 @@ class CustomerFactory extends Factory
         return [
             'tenant_id' => Tenant::factory(),
             'router_id' => null,
-            'internet_number' => 'cust-'.fake()->unique()->numerify('#####'),
+            // Nomor internet dibangkitkan otomatis oleh model: kode mitra
+            // (3 digit) + 8 digit urutan. Jangan diisi di sini agar tidak
+            // bentrok dengan aturan format tersebut.
             'name' => fake()->name(),
             'whatsapp' => '08'.fake()->numerify('##########'),
             'package_name' => fake()->randomElement(['10 Mbps', '20 Mbps', '50 Mbps']),

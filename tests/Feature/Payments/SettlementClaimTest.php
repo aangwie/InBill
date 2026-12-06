@@ -39,7 +39,6 @@ class SettlementClaimTest extends TestCase
         $admin = User::factory()->admin()->forTenant($tenant)->create();
         $customer = Customer::factory()->forTenant($tenant)->create([
             'name' => 'Budi Santoso',
-            'internet_number' => 'budi01',
         ]);
         $invoice = Invoice::factory()->forCustomer($customer)->period(2026, 7)->create([
             'base_amount' => 150000,

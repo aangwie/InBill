@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -365,6 +366,46 @@ class Invoice extends Model
         ])->save();
 
         return true;
+    }
+
+    /**
+     * Batalkan status lunas (salah klik) dan kembalikan tagihan ke belum bayar.
+     *
+     * Pembayaran diarsipkan (soft delete) agar jejak audit tetap ada, nominal
+     * terbayar dinolkan, dan tagihan lama yang ikut lunas dibuka kembali.
+     */
+    public function revertToUnpaid(): self
+    {
+        return DB::transaction(function (): self {
+            $this->payments()->get()->each(fn (Payment $payment) => $payment->delete());
+
+            $this->forceFill([
+                'paid_amount' => 0,
+                'status' => $this->isPastDue() ? self::STATUS_OVERDUE : self::STATUS_UNPAID,
+                'paid_at' => null,
+                'overdue_at' => $this->isPastDue() ? now() : null,
+            ])->save();
+
+            // Tagihan lama yang tadinya ikut dianggap lunas harus dibuka lagi.
+            self::query()
+                ->where('carried_into_invoice_id', $this->getKey())
+                ->where('status', self::STATUS_PAID)
+                ->get()
+                ->each(function (self $carried): void {
+                    $carried->forceFill([
+                        'status' => $carried->isPastDue() ? self::STATUS_OVERDUE : self::STATUS_UNPAID,
+                        'paid_at' => null,
+                        'overdue_at' => $carried->isPastDue() ? now() : null,
+                    ])->save();
+                });
+
+            return $this;
+        });
+    }
+
+    public function isPastDue(): bool
+    {
+        return $this->due_date !== null && $this->due_date->isBefore(now()->startOfDay());
     }
 
     /**

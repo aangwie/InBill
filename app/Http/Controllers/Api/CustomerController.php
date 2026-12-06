@@ -12,6 +12,7 @@ use App\Models\Customer;
 use App\Models\Router;
 use App\Services\MikroTik\CustomerImportService;
 use App\Services\MikroTik\ImportOptions;
+use App\Support\InternetNumber;
 use App\Support\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ class CustomerController extends Controller
                 $query->where(function ($inner) use ($search): void {
                     $inner->where('name', 'like', '%'.$search.'%')
                         ->orWhere('internet_number', 'like', '%'.$search.'%')
+                        ->orWhere('mikrotik_username', 'like', '%'.$search.'%')
                         ->orWhere('whatsapp', 'like', '%'.$search.'%')
                         ->orWhere('ip_address', 'like', '%'.$search.'%');
                 });
@@ -56,8 +58,15 @@ class CustomerController extends Controller
     {
         $tenantId = app(TenantContext::class)->id();
 
+        $data = $request->validated();
+
+        // Kosong → nomor internet dibangkitkan otomatis oleh model.
+        if (InternetNumber::digitsOnly((string) ($data['internet_number'] ?? '')) === '') {
+            unset($data['internet_number']);
+        }
+
         $customer = Customer::query()->create([
-            ...$request->validated(),
+            ...$data,
             'tenant_id' => $tenantId,
         ]);
 
@@ -73,7 +82,14 @@ class CustomerController extends Controller
 
     public function update(CustomerRequest $request, Customer $customer): CustomerResource
     {
-        $customer->update($request->validated());
+        $data = $request->validated();
+
+        // Nomor dikosongkan saat mengubah data lain → nomor lama dipertahankan.
+        if (InternetNumber::digitsOnly((string) ($data['internet_number'] ?? '')) === '') {
+            unset($data['internet_number']);
+        }
+
+        $customer->update($data);
 
         return new CustomerResource($customer->load(['router', 'tenant']));
     }

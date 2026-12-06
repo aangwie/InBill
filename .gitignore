@@ -1,6 +1,7 @@
 /.phpunit.cache
 /node_modules
-/public/build
+# Aset Web Admin ikut di-commit agar hosting cukup `git pull`
+# (tanpa upload manual isi folder public/).
 /public/hot
 /public/storage
 /storage/*.key

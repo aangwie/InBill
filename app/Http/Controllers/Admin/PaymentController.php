@@ -87,7 +87,7 @@ class PaymentController extends Controller
     }
 
     /**
-     * Hapus massal riwayat pembayaran.
+     * Hapus massal riwayat pembayaran (permanen).
      *
      * Nominal tagihan dikembalikan (reversal) agar status lunas/belum bayar
      * tetap konsisten dengan sisa riwayat yang ada.
@@ -106,11 +106,11 @@ class PaymentController extends Controller
 
         DB::transaction(function () use ($records, $payments): void {
             foreach ($records as $payment) {
-                $payments->deleteWithReversal($payment);
+                $payments->deleteWithReversal($payment, force: true);
             }
         });
 
-        return back()->with('status', $records->count().' pembayaran dihapus dan nominal tagihan disesuaikan.');
+        return back()->with('status', $records->count().' pembayaran dihapus permanen dan nominal tagihan disesuaikan.');
     }
 
     /**

@@ -34,7 +34,6 @@ class PaymentApiTest extends TestCase
 
         $customer = Customer::factory()->forTenant($tenant)->create([
             'name' => 'Budi Santoso',
-            'internet_number' => 'budi01',
         ]);
 
         $invoice = Invoice::factory()->forCustomer($customer)->period(2026, 7)->create([
@@ -127,7 +126,7 @@ class PaymentApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.payment_number', 'PAY/202607/MTR-A/0001')
-            ->assertJsonPath('data.0.customer.internet_number', 'budi01');
+            ->assertJsonPath('data.0.customer.internet_number', $invoice->customer->internet_number);
     }
 
     public function test_api_gateway_charge_is_forbidden_for_petugas(): void

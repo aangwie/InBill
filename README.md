@@ -12,6 +12,7 @@ Fondasi backend & Web Admin untuk aplikasi SaaS tagihan internet milik banyak mi
 | Hak akses | Spatie Laravel-Permission 6 (role + permission) |
 | Web Admin | Blade + Tailwind CSS v4 (`@tailwindcss/vite`) |
 | MikroTik | `evilfreelancer/routeros-api-php` 1.8 (butuh `ext-sockets`) |
+| PDF | `dompdf/dompdf` 3.1 (kwitansi siap cetak, tanpa akses jaringan) |
 | Mobile | Flutter (konsumsi REST API) |
 
 ## Status fitur
@@ -30,12 +31,14 @@ Fondasi backend & Web Admin untuk aplikasi SaaS tagihan internet milik banyak mi
 **Fase 2 — Master data pelanggan & sinkronisasi MikroTik**
 
 - Tabel `routers` (IP/DDNS, port API, username, **password terenkripsi**) + tombol Tes Koneksi.
-- Tabel `customers` dengan **nomor internet unik per mitra**, WhatsApp, paket, biaya,
+- Tabel `customers` dengan **nomor internet = kode mitra 3 digit + 8 digit angka**
+  (unik global & tidak pernah dipakai ulang — lihat
+  [Penomoran pelanggan](#penomoran-pelanggan)), WhatsApp, paket, biaya,
   status, dan `mikrotik_service_type` (`ppp` / `hotspot` / `dhcp`).
 - Integrasi RouterOS lewat `evilfreelancer/routeros-api-php`:
   `/ppp/secret/print`, `/ip/hotspot/user/print`, `/ip/dhcp-server/lease/print`.
 - **Wizard impor 2 langkah**: form 3 checkbox sumber data → **pratinjau bercawang centang** →
-  konfirmasi. Duplikat nomor internet terdeteksi otomatis dan tidak bisa dicentang.
+  konfirmasi. Duplikat **username MikroTik** terdeteksi otomatis dan tidak bisa dicentang.
 - Filter "hanya lease static" untuk DHCP agar IP pelanggan tidak berubah.
 - REST API untuk router, pelanggan, dan impor (dipakai aplikasi Flutter).
 
@@ -78,8 +81,67 @@ Fondasi backend & Web Admin untuk aplikasi SaaS tagihan internet milik banyak mi
 - **Impor MikroTik**: paket dicocokkan otomatis dari profil RouterOS, atau
   memakai satu paket default untuk semua baris yang diimpor.
 
-Belum tersedia (fase berikutnya): isolir otomatis ke MikroTik, reminder WhatsApp,
-dan rekonsiliasi mutasi bank.
+Belum tersedia (fase berikutnya): isolir otomatis ke MikroTik dan rekonsiliasi
+mutasi bank.
+
+**Fase 7 — Notifikasi WhatsApp (satu sesi per mitra)**
+
+- Tabel `whatsapp_platform_settings` (khusus Super Admin): base URL gateway,
+  API key & webhook token **terenkripsi**, kode negara default, timeout, status
+  aktif. Satu gateway melayani semua mitra.
+- Tabel `whatsapp_sessions`: **satu perangkat per mitra** dengan `device_id`
+  sendiri (`mitra-{id}`), sehingga pesan pelanggan mitra A terkirim dari nomor
+  mitra A.
+- Gateway: `https://gateway.billnesia.com` (Baileys). Base URL sudah terisi
+  otomatis di halaman Super Admin, lengkap dengan tombol **Tes Koneksi** dan
+  kartu **Tes Scan QR** (uji perangkat + diagnostik log gateway).
+- Menu **WhatsApp** (Admin mitra): tombol hubungkan → QR dari gateway (data URL
+  PNG) tampil sebagai gambar, polling status tiap 5 detik, putuskan perangkat,
+  atur template, dan kirim pesan uji.
+- Notifikasi otomatis **"sudah bayar"** setelah pembayaran tunai/transfer/gateway
+  tercatat, serta pengingat **"belum bayar"** dari halaman tagihan.
+- Halaman tagihan mendapat aksi **Kirim Pengingat WhatsApp** dan
+  **Batalkan Status Lunas** (salah klik) yang mengarsipkan pembayaran terkait.
+
+**Fase 8 — Halaman publik cek pembayaran & kwitansi PDF**
+
+- Halaman depan `/` (tanpa login): pelanggan memasukkan **nomor internet** lalu
+  memilih **bulan** dan **tahun** pembayaran.
+- Status yang ditampilkan: **Lunas**, **Belum Dibayar/Tunggakan**, belum ada
+  tagihan untuk periode itu, nomor tidak terdaftar, atau nomor dipakai beberapa
+  mitra (ambigu).
+- Bila **lunas**: rincian tagihan + riwayat pembayaran + tombol **kwitansi PDF
+  siap cetak** (A4, dompdf) yang dapat dibuka/diunduh dan langsung dicetak.
+- Navbar halaman publik memuat tombol **Masuk** menuju halaman login.
+- Keamanan: pencarian lintas tenant tanpa membocorkan mitra lain, tautan PDF
+  memakai **URL bertanda tangan** (berlaku 24 jam) dan hanya untuk tagihan
+  lunas, serta pembatasan 15 permintaan/menit per IP.
+
+**Fase 9 — Penomoran pelanggan: kode mitra 3 digit + 8 digit angka**
+
+- `tenants.code` kini **selalu 3 digit** (`001`, `002`, …) dan menjadi prefiks
+  nomor internet pelanggan.
+- Nomor internet pelanggan **11 digit**: `kode mitra` + `8 digit` **acak**.
+  Dibangkitkan otomatis atau diisi manual lewat form (tombol **Generate**).
+- **Ledger `internet_numbers`** menjamin kode & angka yang sudah terpakai tidak
+  pernah dipakai ulang — termasuk setelah pelanggan dihapus permanen.
+- Nomor unik **global** (bukan hanya per mitra), sehingga tidak ada tabrakan
+  antar mitra maupun antar pelanggan.
+- Username RouterOS tetap tersimpan di `mikrotik_username`, jadi impor &
+  sinkronisasi MikroTik tidak terpengaruh.
+- Migrasi otomatis merapikan kode mitra lama (`MTR-001` → `001`) dan menomori
+  ulang seluruh pelanggan yang sudah ada.
+
+**Fase 10 — Menu Pemeliharaan platform (Super Admin)**
+
+- Halaman **Platform → Pemeliharaan** berisi input **token GitHub**
+  (`github_pat_...`), repositori, dan branch untuk menarik kode ke hosting.
+- Tombol **Pull**, **Migrasi** (`php artisan migrate --force`),
+  **Bersihkan Cache** (`optimize:clear` + `config:clear` + `cache:clear`), dan
+  **Buat Symlink** (`storage:link`).
+- Seluruh keluaran perintah tampil pada **panel terminal** berwarna dan
+  tersimpan sebagai riwayat (`maintenance_logs`).
+- Aset `public/build` ikut di repositori agar hosting cukup `git pull`.
 
 **Fase 5 — Kredensial gateway platform & klaim mitra**
 
@@ -134,6 +196,12 @@ app/
   Models/PaymentGatewaySetting.php        # kredensial gateway platform (terenkripsi)
   Models/Settlement.php                   # klaim dana gateway mitra → Super Admin
   Models/Package.php                      # paket internet + harga per bulan
+  Models/WhatsAppSession.php              # sesi WhatsApp per mitra (QR, template)
+  Models/InternetNumberRecord.php         # ledger nomor internet yang pernah terbit
+  Support/InternetNumber.php              # aturan format kode mitra + 8 digit
+  Services/Customers/InternetNumberGenerator.php  # next/resolve/register nomor
+  Exceptions/InternetNumberException.php  # pelanggaran aturan penomoran
+  Models/WhatsAppPlatformSetting.php      # base URL & API key gateway (terenkripsi)
   Models/Concerns/BelongsToTenant.php     # trait untuk model milik tenant
   Models/Scopes/TenantScope.php           # global scope isolasi data
   Support/TenantContext.php               # konteks tenant per request
@@ -141,6 +209,19 @@ app/
   Http/Middleware/EnsureSuperAdmin.php    # guard area platform
   Http/Controllers/Admin/*                # Web Admin
   Http/Controllers/Api/*                  # REST API (Flutter)
+  Http/Controllers/PublicPaymentStatusController.php  # halaman publik + kwitansi PDF
+  Http/Requests/PublicStatusLookupRequest.php         # validasi nomor/bulan/tahun
+  Services/Pdf/InvoicePdfRenderer.php     # dompdf: kwitansi A4 siap cetak
+  Services/Maintenance/
+    ArtisanRunner.php                     # pembungkus Artisan::call() + keluaran
+    ProcessRunner.php                     # Symfony Process + sensor token
+    GitHubPuller.php                      # fetch + merge --ff-only
+    CommandResult.php                     # DTO hasil perintah
+  Models/GitHubSetting.php                # token GitHub terenkripsi (platform)
+  Models/MaintenanceLog.php               # riwayat perintah + pewarnaan terminal
+  Services/PublicStatus/
+    PaymentStatusLookup.php               # pencarian lintas tenant (tanpa login)
+    PaymentStatusResult.php               # DTO status: lunas/belum/ambigu/dst.
   Services/BillingSummaryService.php      # agregasi kartu dashboard
   Services/Billing/
     InvoiceGenerator.php                  # mesin pembuat tagihan + carry-forward
@@ -158,6 +239,13 @@ app/
     GatewayNotification.php               # DTO notifikasi webhook
     PaymentException.php                  # pelanggaran aturan bisnis
     PaymentGatewayException.php           # kegagalan komunikasi gateway
+  Services/WhatsApp/
+    WhatsAppGateway.php                   # kontrak gateway multi-sesi (bisa di-fake)
+    HttpWhatsAppGateway.php               # adapter HTTP ke gateway WhatsApp
+    WhatsAppGatewayManager.php            # pembuat driver + pengaturan platform
+    WhatsAppNotifier.php                  # QR, template, kirim notifikasi
+    SessionState.php                      # DTO status sesi
+    WhatsAppException.php                 # pesan pengguna tanpa detail teknis
   Console/Commands/
     GenerateMonthlyInvoices.php           # invoices:generate
     MarkOverdueInvoices.php               # invoices:mark-overdue
@@ -178,6 +266,13 @@ database/seeders/DemoInvoiceSeeder.php    # tagihan demo 2 periode via engine as
 resources/css/app.css                     # design token Tailwind v4
 resources/js/csrf.js                      # auto-refresh token + retry 419
 resources/js/datatable.js                 # pilih semua, bulk delete, auto-submit
+resources/js/whatsapp.js                  # QR (data URL) + polling status perangkat
+resources/views/admin/whatsapp/index.blade.php       # sesi WhatsApp mitra (QR, template)
+resources/views/admin/settings/whatsapp.blade.php    # gateway WhatsApp (Super Admin)
+resources/views/layouts/public.blade.php             # shell halaman publik + tombol Masuk
+resources/views/public/status.blade.php              # form cek pembayaran + hasil
+resources/views/pdf/invoice-receipt.blade.php        # template kwitansi A4 (CSS inline)
+resources/views/admin/settings/maintenance.blade.php # menu Pemeliharaan + terminal
 resources/views/components/th-sort.blade.php       # header kolom sortable
 resources/views/components/datatable-*.blade.php   # bulkbar & footer tabel
 app/Http/Controllers/Admin/Concerns/HandlesDataTable.php  # perPage/sort/ids
@@ -186,6 +281,91 @@ resources/views/layouts/app.blade.php     # shell Web Admin + banner 419
 app/Http/Responses/CsrfTokenMismatchResponse.php  # handler terpusat 419
 tests/Support/FakeMikroTikClient.php      # client palsu untuk pengujian
 ```
+## Penomoran pelanggan
+
+### Format
+
+```
+001 58465882
+└┬┘ └──┬───┘
+ │     └── 8 digit angka acak (tidak berurutan, tidak mudah ditebak)
+ └──────── kode mitra (3 digit, otomatis & unik)
+```
+
+Nomor internet selalu **11 digit** = `kode mitra` + `8 digit angka`.
+Kode mitra menjadi prefiks sehingga nomor antar mitra tidak mungkin bertabrakan,
+dan `tenants.code` kini selalu 3 digit (`001`, `002`, …).
+
+| Aturan | Perilaku |
+| --- | --- |
+| Nomor kosong di form | dibangkitkan otomatis (angka **acak** yang belum terpakai) |
+| Input form | **hanya 8 digit** (`maxlength=8`); kode mitra tampil terpisah di kiri |
+| Isi 1–8 digit | dianggap angka pilihan admin, otomatis dipadkan (`42` → `00000042`) |
+| Tempel 11 digit di form | prefiks dibuang, 8 digit terakhir yang dipakai |
+| Kirim 11 digit lewat API | dipakai apa adanya, **wajib** diawali kode mitra sendiri |
+| Isi 9–10 digit | ditolak (ambigu) |
+| Nomor sudah pernah terbit | **ditolak**, termasuk nomor milik mitra lain |
+| Nomor pelanggan yang dihapus | tetap terpakai (tidak dapat dipakai ulang) |
+
+### Tombol Generate
+
+Form pelanggan menampilkan prefiks kode mitra (tidak dapat diubah), input 8 digit,
+dan tombol **Generate** yang memanggil
+`GET /admin/customers/number-suggestion` (`admin.customers.number-suggestion`)
+untuk meminta **8 digit angka acak** yang belum terpakai (mis. `58465882`,
+bukan berurutan `00000001`).
+
+Tombol ini mengisi **8 digit penuh sekaligus** (`58465882`, bukan `82`), dan
+input dijaga tetap 8 karakter saat mengetik maupun menempel — nomor lengkap
+11 digit otomatis dipotong menjadi 8 digit terakhir. Pratinjau di bawah input
+menampilkan nomor lengkap (`001` + 8 digit) yang akan disimpan.
+
+Angka acak dipilih lewat `InternetNumberGenerator::random()`, yang memeriksa
+`isAvailable()` sebelum dipakai sehingga nomor **tidak akan sama** dengan:
+
+- pelanggan mana pun milik mitra yang sama (termasuk yang sudah soft-delete),
+- pelanggan mitra lain (prefiks kode mitra berbeda),
+- nomor yang pernah terbit dan tercatat di ledger `internet_numbers`.
+
+Bila angka acak yang terpilih ternyata terpakai, generator mencoba angka lain
+(maksimal `RANDOM_ATTEMPTS = 50` kali) sampai mendapat nomor bebas. Nomor juga
+dibangkitkan acak saat kolom dikosongkan dan disimpan.
+
+### Ledger `internet_numbers`
+
+Tabel ini mencatat **setiap nomor yang pernah diterbitkan** (`number` unik,
+`tenant_id`, `digits`) dan tidak pernah dihapus walaupun pelanggannya dihapus
+permanen. Inilah yang menjamin "kode dan angka yang sudah dipakai tidak boleh
+dipakai lagi".
+
+| Berkas | Peran |
+| --- | --- |
+| `App\Support\InternetNumber` | aturan format murni (format, compose, validasi, pretty) |
+| `App\Services\Customers\InternetNumberGenerator` | `next()`, `resolve()`, `isAvailable()`, `register()` |
+| `App\Models\InternetNumberRecord` | model ledger `internet_numbers` |
+| `App\Exceptions\InternetNumberException` | pesan kesalahan ramah pengguna |
+
+Penerbitan dilakukan otomatis di model `Customer` (`creating`) sehingga berlaku
+untuk form web, API, impor MikroTik, seeder, dan factory.
+
+### Hubungan dengan MikroTik
+
+`mikrotik_username` tetap menyimpan username asli RouterOS (PPPoE/Hotspot/hostname
+DHCP). Saat impor, nomor internet **dibangkitkan** dan username RouterOS disimpan
+apa adanya, sehingga sinkronisasi perangkat tidak berubah. Deteksi duplikat impor
+memakai `mikrotik_username`, bukan nomor internet.
+
+### Migrasi data lama
+
+Migrasi `2026_12_12_000001_create_internet_numbers_table`:
+
+1. membuat tabel `internet_numbers`;
+2. merapikan kode mitra lama (`MTR-001` → `001`) dan menjamin keunikannya;
+3. menomori ulang seluruh pelanggan (termasuk yang soft-delete) sesuai urutan `id`
+   per mitra, lalu mencatat setiap nomor ke ledger;
+4. **tidak** mengubah `mikrotik_username` (itu username RouterOS sebenarnya).
+
+
 
 ## Alur impor pelanggan dari MikroTik
 
@@ -525,13 +705,17 @@ Mitra Netindo memakai jatuh tempo **tanggal 5**, Mitra Fiber **tanggal 1**.
 
 ## API Mobile (Sanctum)
 
+Aplikasi Android (Flutter) tersedia di folder [`mobile-app/`](mobile-app/README.md).
+
 Semua request wajib mengirim header `Accept: application/json`.
 
 | Method | Endpoint | Auth | Keterangan |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | — | `email`, `password`, `device_name` → token |
+| POST | `/api/auth/login` | — | `email`, `password`, `device_name` → token + profil + permission |
 | GET | `/api/auth/me` | Bearer | Profil + tenant + role + permission |
 | POST | `/api/auth/logout` | Bearer | Cabut token perangkat aktif |
+| GET | `/api/dashboard` | Bearer | Ringkasan dashboard mobile (tenant / platform) |
+| GET | `/api/packages` | `packages.view` | Daftar paket internet untuk form pelanggan |
 | GET | `/api/routers` | `routers.view` | Daftar router (password tidak pernah ikut) |
 | POST | `/api/routers` | `routers.manage` | Tambah router |
 | GET | `/api/routers/{id}` | `routers.manage` | Detail router |
@@ -545,7 +729,7 @@ Semua request wajib mengirim header `Accept: application/json`.
 | DELETE | `/api/customers/{id}` | `customers.manage` | Hapus pelanggan (soft delete) |
 | POST | `/api/customers/import/preview` | `customers.import` | **Pratinjau** + flag duplikat |
 | POST | `/api/customers/import` | `customers.import` | **Simpan** baris terpilih |
-| GET | `/api/invoices` | `invoices.view` | Filter: `year`, `month`, `status`, `search`, `per_page` |
+| GET | `/api/invoices` | `invoices.view` | Filter: `year`, `month`, `status`, `search`, `customer_id`, `per_page` |
 | GET | `/api/invoices/{id}` | `invoices.view` | Detail tagihan |
 | POST | `/api/invoices/generate` | `invoices.manage` | Buat tagihan satu periode |
 | POST | `/api/invoices/{id}/pay` | `payments.manage` | Tandai lunas (membuat pembayaran tunai) |
@@ -758,15 +942,27 @@ per baris). Membungkus tabel dengan `<form>` akan menghasilkan form bersarang
 yang tidak valid, sehingga `datatable.js` membuat form tersembunyi
 (`_method=DELETE` + `ids[]`) saat tombol ditekan.
 
-### Perilaku hapus per modul
+### Hapus satuan vs hapus massal
 
-| Modul | Efek samping |
+| Aksi | Sifat | Dapat dipulihkan? |
+| --- | --- | --- |
+| Hapus satuan (tombol "Hapus" per baris) | **soft delete** (`deleted_at` diisi) | ✓ |
+| **Hapus massal** (checkbox + tombol hapus) | **hard delete** (`DELETE` permanen) | ✗ |
+
+Hapus massal sengaja memakai `forceDelete()` (lihat
+`App\Http\Controllers\Admin\Concerns\PurgesRecords`) agar data yang memang
+dibuang massal tidak menumpuk sebagai baris `deleted_at`. Konsekuensinya data
+hilang dari database dan tidak dapat dikembalikan.
+
+### Perilaku hapus massal per modul
+
+| Modul | Efek samping (semua permanen) |
 | --- | --- |
-| Pelanggan | **Seluruh tagihan (termasuk tunggakan) + riwayat pembayaran ikut dihapus** |
+| Pelanggan | **Seluruh tagihan (termasuk tunggakan) + riwayat pembayaran ikut terhapus** |
 | Paket Internet | Pelanggan dilepas (`package_id = null`), harga terakhir tetap tersimpan |
-| Tagihan | Pembayaran yang menempel ikut dihapus |
+| Tagihan | Pembayaran yang menempel ikut terhapus |
 | Pembayaran | Nominal tagihan dikembalikan (`paid_amount` dikurangi, status dihitung ulang) |
-| Tunggakan | Invoice terbuka pelanggan terpilih dihapus (invoice lunas tidak disentuh) |
+| Tunggakan | Invoice terbuka pelanggan terpilih terhapus (invoice lunas tidak disentuh) |
 | Router | Pelanggan tetap ada, hanya `router_id` dilepas |
 | Mitra | Dilewati bila masih memiliki pengguna |
 | Klaim | Pembayaran dilepas (`settlement_id = null`); klaim "Sudah Ditransfer" dilindungi |
@@ -777,12 +973,13 @@ Diterapkan di level model (`Customer::booted()` → event `deleting`) sehingga
 berlaku untuk hapus tunggal, hapus massal, maupun pemanggilan dari kode lain:
 
 ```php
-$customer->delete();        // pelanggan + tagihan + pembayaran di-soft delete
-$customer->forceDelete();   // seluruh turunannya terhapus permanen
+$customer->delete();        // soft delete: pelanggan + tagihan + pembayaran
+$customer->forceDelete();   // hard delete: seluruh turunannya terhapus permanen
 ```
 
 Urutannya: pembayaran dihapus lebih dulu, lalu tagihan, agar tidak ada referensi
-ke invoice yang sudah hilang.
+ke invoice yang sudah hilang. Karena hapus massal bersifat permanen, nomor
+internet pelanggan yang dihapus langsung bebas dipakai kembali.
 
 ## Paket internet & penerapan harga
 
@@ -833,10 +1030,279 @@ harga belakangan lewat aksi massal.
 
 Permission: `packages.view`, `packages.manage`.
 
+## Notifikasi WhatsApp (satu perangkat per mitra)
+
+Gateway yang dipakai: **`https://gateway.billnesia.com`** — server Node.js
+berbasis **Baileys** (multi-perangkat). Satu `device_id` = satu nomor WhatsApp,
+sehingga setiap mitra memakai ponselnya sendiri dan pesan pelanggan mitra A
+terkirim dari nomor mitra A.
+
+### Pembagian peran
+
+| Pengaturan | Siapa | Di mana |
+| --- | --- | --- |
+| Base URL gateway, API key, kode negara, timeout, status aktif, tes koneksi | Super Admin | Platform → WhatsApp Gateway |
+| Scan QR, template pesan, notifikasi otomatis, pesan uji | Admin mitra | Menu WhatsApp |
+
+Admin mitra **tidak** dapat mengubah base URL: satu gateway dipakai bersama,
+tetapi setiap mitra memakai `device_id` sendiri (`mitra-{tenant_id}`).
+
+### Alur menghubungkan
+
+1. **Super Admin** membuka *Platform → WhatsApp Gateway*. Base URL sudah terisi
+   otomatis dari `config('services.whatsapp.base_url')`
+   (default `https://gateway.billnesia.com`, dapat ditimpa lewat `.env`), dan
+   gateway langsung berstatus **Aktif** — tidak ada langkah tambahan. Gunakan
+   **Tes Koneksi** (`GET /health`) untuk memastikan gateway merespons; kosongkan
+   `WHATSAPP_GATEWAY_URL` di `.env` bila gateway ingin dimatikan.
+2. **Admin mitra** membuka menu **WhatsApp** → **Hubungkan WhatsApp**.
+3. Aplikasi memanggil `GET /qr/mitra-{id}`. Pada panggilan pertama gateway
+   membalas `initializing` (sesi dibuat di latar belakang), lalu `pending` +
+   `qr` berupa **data URL PNG**.
+4. QR disimpan di `whatsapp_sessions.qr_string` (masa berlaku
+   `WhatsAppNotifier::QR_TTL` = 60 detik) dan ditampilkan sebagai `<img>`.
+5. Halaman mem-polling `admin/whatsapp/status` tiap 5 detik. Polling memanggil
+   `GET /status/{device}`; **untuk semua status selain `connected`** aplikasi juga
+   memanggil `GET /qr/{device}` karena hanya endpoint itu yang mengembalikan
+   gambar QR (dan sekaligus memulai sesi di gateway). Begitu `connected`,
+   halaman dimuat ulang.
+6. **Muat Ulang QR** mengirim `force=1` → `GET /qr/{device}?force=true`
+   (sesi di gateway dihapus, QR benar-benar baru).
+7. **Putuskan Sesi** memanggil `POST /disconnect/{device}`.
+
+> Catatan penting: `GET /status/{device}` **tidak** memuat gambar QR dan untuk
+> perangkat baru hanya membalas `disconnected`/`connecting` — bukan `pending`.
+> Karena itu QR wajib diambil dari `/qr/{device}`; tanpa ini QR tidak akan
+> pernah tampil walaupun gateway sehat.
+
+### Tes Scan QR (Super Admin)
+
+Halaman *Platform → WhatsApp Gateway* memiliki kartu **Tes Scan QR** untuk
+memverifikasi gateway end-to-end sebelum dipakai mitra:
+
+1. Isi **Device ID Uji** (bawaan `inbill-test`, hanya huruf/angka/`-`/`_`).
+2. **Minta QR** → `GET /qr/inbill-test`; panel menampilkan QR dan mem-polling
+   status tiap 5 detik (`data-whatsapp-always-poll`), tanpa reload halaman.
+3. Scan dengan WhatsApp Anda → status berubah menjadi **Terhubung** beserta
+   nomor yang tertaut.
+4. **Minta QR Baru** mengirim `force=1`; **Putuskan** memanggil
+   `POST /disconnect/inbill-test`.
+
+Selama QR belum muncul, panel menampilkan **Diagnostik gateway**: status mentah
+(`initializing`, dst.) dan 8 baris terakhir `GET /logs/{device}`. Ini memisahkan
+masalah aplikasi dari masalah server gateway.
+
+| Gejala di log gateway | Arti |
+| --- | --- |
+| `Connection closed. Status: 405` berulang | WhatsApp menolak handshake (WebSocket upgrade) dari server gateway. QR **tidak akan pernah** muncul sampai ini diperbaiki di sisi gateway — lihat [`docs/whatsapp-gateway-troubleshooting.md`](docs/whatsapp-gateway-troubleshooting.md). |
+| `Connection closed. Status: 401` | Sesi sudah logout dari ponsel; minta QR baru. |
+| `Connection closed. Status: 440` | Sesi diambil alih perangkat lain. |
+| `Init Error: ...` | Gateway gagal menyiapkan sesi (mis. folder `.baileys_auth` tidak dapat ditulis). |
+| `QR Generated successfully.` tetapi QR tidak tampil | Bila gateway berjalan multi-proses (cluster/Passenger), peta sesi in-memory tidak dibagi antar worker sehingga status berganti-ganti. Jalankan gateway sebagai satu proses. |
+| Log kosong `{"logs":[]}` | Permintaan menyentuh proses lain (multi-worker) atau sesi belum pernah dimulai. |
+
+Diagnosis di atas dilakukan otomatis oleh `App\Services\WhatsApp\GatewayDiagnosis`:
+bila gateway terbukti macet, sesi ditandai **Gangguan** dengan `last_error`
+berisi penyebab + saran, polling dihentikan, halaman mitra menampilkan
+“Gateway WhatsApp sedang bermasalah”, dan tombol hubungkan melaporkan kesalahan
+alih-alih menyuruh memindai QR yang tidak ada. Halaman mitra juga menampilkan
+peringatan setelah ±40 detik tanpa QR dengan saran menekan **Muat Ulang QR**.
+
+> **QR tetap tidak muncul?** Ikuti panduan perbaikan gateway:
+> [`docs/whatsapp-gateway-troubleshooting.md`](docs/whatsapp-gateway-troubleshooting.md)
+> (versi Baileys, browser signature, backoff, dan cara memastikan IP diblokir).
+
+### Kontrak gateway (sesuai `server.js`)
+
+| Metode | Endpoint | Keterangan |
+| --- | --- | --- |
+| `GET` | `{base}/health` | `{"status":"ok","engine":"Baileys","activeSessions":0,"dns":"Connected"}` |
+| `GET` | `{base}/qr/{deviceId}?force=true` | `{"status":"connected","phone_number"}` / `{"status":"pending","qr":"data:image/png;base64,…"}` / `{"status":"initializing"}` |
+| `GET` | `{base}/status/{deviceId}` | `connected` \| `pending` \| `connecting` \| `disconnected` |
+| `GET` | `{base}/logs/{deviceId}` | `{"logs":["..."]}` — dipakai panel diagnostik Super Admin |
+| `POST` | `{base}/send` | body `{"device_id","nomor_penerima","pesan","api_key"}` → `{"success":true,"messageId"}` |
+| `POST` | `{base}/disconnect/{deviceId}` | `{"success":true,"message":"Disconnected"}` |
+
+Pemetaan status gateway → status aplikasi:
+
+| Gateway | Aplikasi | Catatan |
+| --- | --- | --- |
+| `connected` | `connected` | nomor diambil dari `phone_number` |
+| `pending`, `qr`, `initializing`, `connecting` | `waiting_qr` | QR bisa belum tersedia saat `initializing` |
+| `disconnected` | `disconnected` | perangkat belum pernah/menolak scan |
+| `error` / HTTP gagal | `error` | pesan `error` gateway disimpan di `last_error` |
+
+Base URL ditulis **tanpa** `/server.js` dan tanpa garis miring di akhir.
+Bila gateway diganti, cukup sesuaikan `App\Services\WhatsApp\HttpWhatsAppGateway`
+— antarmuka `WhatsAppGateway` (termasuk `health()`) tetap.
+
+### Template pesan
+
+Placeholder: `{nama}`, `{nomor}`, `{periode}`, `{nominal}`, `{mitra}`,
+`{jatuh_tempo}`, `{status}`. Template disimpan per mitra sehingga nada pesan
+boleh berbeda antar mitra.
+
+| Kejadian | Template | Prasyarat |
+| --- | --- | --- |
+| Pembayaran tercatat (tunai/transfer/gateway) | `paid_template` | perangkat terhubung + `notify_on_paid` |
+| Pengingat manual dari halaman tagihan | `unpaid_template` | perangkat terhubung |
+| Status lunas dibatalkan | `unpaid_template` | perangkat terhubung + `notify_on_unpaid` |
+
+### Keamanan & ketahanan
+
+- `api_key` dan `webhook_token` memakai cast `encrypted` dan disembunyikan dari
+  serialisasi; UI hanya menampilkan versi tersamar.
+- Gateway Baileys **tidak** memakai header `Authorization`; kunci (bila diisi)
+  dikirim sebagai `api_key` di body `/send`. Karena endpoint gateway bersifat
+  publik, batasi akses jaringan ke gateway dan gunakan `device_id` yang tidak
+  mudah ditebak bila perlu.
+- Notifikasi **tidak pernah menggagalkan** pencatatan pembayaran: kegagalan
+  gateway hanya dicatat di log (`Log::warning`), pembayaran tetap tersimpan.
+- Nomor pelanggan dinormalisasi ke format internasional tanpa `+` mengikuti
+  `default_country_code` (`0812...` → `62812...`).
+- Seluruh query sesi tunduk pada global scope tenant, sehingga mitra tidak dapat
+  melihat atau memakai perangkat mitra lain.
+- QR dari gateway berupa gambar (data URL) dan hanya disimpan di server sendiri;
+  tidak ada permintaan ke layanan QR pihak ketiga.
+
+Permission: `settings.whatsapp` (platform), `whatsapp.view`, `whatsapp.manage`
+(mitra).
+
+## Halaman publik: cek pembayaran & kwitansi PDF
+
+Halaman ini menjadi **beranda aplikasi** (`/`) dan dapat diakses tanpa login.
+Area Web Admin tetap di `/admin/*`; navbar halaman publik memuat tombol
+**Masuk** yang mengarah ke `/login`.
+
+### Rute
+
+| Metode | URL | Nama rute | Middleware |
+| --- | --- | --- | --- |
+| `GET` | `/` | `home` | — (publik) |
+| `POST` | `/cek-pembayaran` | `public.check` | `throttle:public-lookup` |
+| `GET` | `/kwitansi/{invoice}` | `public.receipt` | `throttle:public-lookup`, `signed` |
+
+### Alur
+
+1. Pelanggan mengisi **nomor internet** (boleh berbeda huruf besar/kecil) lalu
+   memilih **bulan** dan **tahun** pembayaran.
+2. `PaymentStatusLookup` mencari pelanggan **lintas tenant**
+   (`withoutTenantScope()`), karena halaman publik tidak memiliki konteks mitra.
+3. Hasil yang mungkin:
+
+| Status | Tampilan |
+| --- | --- |
+| `paid` | Kartu hijau "Tagihan Sudah Lunas" + rincian + riwayat pembayaran + tombol **Buka/Unduh Kwitansi PDF** |
+| `unpaid` | Kartu merah "Tagihan Belum Dibayar" + sisa tagihan, jatuh tempo, keterlambatan (tanpa PDF) |
+| `missing` | Pelanggan ada, tetapi tagihan periode itu belum diterbitkan |
+| `not_found` | Nomor internet tidak terdaftar |
+| `ambiguous` | Nomor dipakai lebih dari satu mitra → diminta menghubungi admin |
+
+4. Kwitansi PDF dibuat oleh `InvoicePdfRenderer` (dompdf, A4 potret) memakai
+   template `resources/views/pdf/invoice-receipt.blade.php`. Template memakai
+   **CSS inline** karena dompdf hanya mendukung CSS2 terbatas (tanpa
+   flexbox/grid/variabel CSS).
+
+### Keamanan
+
+- **Tanpa kebocoran antar mitra**: hasil `ambiguous` tidak menampilkan data
+  pelanggan mana pun.
+- **Kwitansi hanya untuk tagihan lunas**; tagihan belum bayar menghasilkan 404
+  walaupun URL-nya benar.
+- **URL bertanda tangan** (`URL::temporarySignedRoute`, berlaku 24 jam) sehingga
+  nomor urut tagihan tidak dapat ditebak; permintaan tanpa tanda tangan → 403.
+- **Rate limit** `public-lookup` = 15 permintaan/menit per IP agar nomor
+  internet tidak dapat dienumerasi.
+- dompdf dijalankan dengan `isRemoteEnabled=false` dan `chroot` ke
+  `storage/`, sehingga template tidak dapat memuat berkas/jaringan luar.
+
+### Menyesuaikan tampilan kwitansi
+
+- Data yang dipakai: `tenant` (nama, tipe, telepon, email, alamat),
+  `customer` (nama, nomor internet, paket, alamat, WhatsApp), `invoice`
+  (nomor, periode, jatuh tempo, nominal, status), dan `payments` (riwayat lunas).
+- Ukuran kertas & margin diatur di `InvoicePdfRenderer::render()`
+  (`setPaper('A4', 'portrait')`) dan blok `@page` pada template.
+- Font default **DejaVu Sans** (bawaan dompdf) agar karakter `Rp`, `&middot;`,
+  dan aksen Indonesia tampil benar.
+
+
+## Pemeliharaan platform (Super Admin)
+
+Menu **Platform → Pemeliharaan** (`/admin/settings/maintenance`) menjalankan
+perintah deploy langsung dari Web Admin dan menampilkan **seluruh keluarannya
+pada panel terminal**. Hanya Super Admin yang dapat membuka halaman ini.
+
+### Isi halaman
+
+| Bagian | Fungsi |
+| --- | --- |
+| Lingkungan server | PHP/Laravel, environment, ketersediaan `git`, status symlink, `base_path()` |
+| Token GitHub | simpan/hapus Personal Access Token + repositori + branch |
+| Jalankan perintah | tombol Pull, Migrasi, Bersihkan Cache, Buat Symlink |
+| Terminal | keluaran berwarna: perintah (kuning), berhasil (hijau), gagal (merah) |
+| Riwayat perintah | 12 eksekusi terakhir; klik untuk melihat keluarannya |
+
+### Token GitHub
+
+Format yang diterima: **`github_pat_xxxxxxxxxxxxxxxxxxxxxx`**
+(`github_pat_` + minimal 20 karakter `[A-Za-z0-9_]`).
+
+- Disimpan **terenkripsi** pada tabel `github_settings` (cast `encrypted`) dan
+  tidak pernah ikut terserialisasi; UI hanya menampilkan versi tersamar
+  (`github_pat_••••••••wxyz`).
+- Token butuh izin **Contents: Read** pada repositori tujuan.
+- Kosongkan kolom token saat menyimpan ulang bila hanya ingin mengubah
+  repositori/branch.
+
+### Tombol perintah
+
+| Tombol | Perintah | Catatan |
+| --- | --- | --- |
+| Pull Sekarang | `git fetch --prune <url-ber-token> <branch>` lalu `git merge --ff-only FETCH_HEAD` | **tidak** memakai `reset --hard`; bila ada perubahan lokal yang bertabrakan, proses berhenti dan pesannya tampil di terminal |
+| Jalankan Migrasi | `php artisan migrate --force` | mengeksekusi migrasi yang belum dijalankan |
+| Bersihkan Cache | `php artisan optimize:clear` + `config:clear` + `cache:clear` | wajib setelah mengubah `.env` atau menarik kode baru |
+| Buat Symlink | `php artisan storage:link` (otomatis `--force` bila tautan sudah ada) | `public/storage` → `storage/app/public` |
+
+### Cara kerja & keamanan
+
+- Perintah artisan dijalankan **in-process** lewat `Artisan::call()` dan proses
+  eksternal lewat **Symfony Process** dengan argumen array (tanpa shell),
+  sehingga aman pada hosting yang mematikan `exec()`/`shell_exec()`.
+- Repositori divalidasi `owner/repo` dan branch hanya boleh `[A-Za-z0-9._/-]`,
+  sehingga tidak ada input pengguna yang masuk ke baris perintah.
+- Token **tidak ditulis ke `.git/config`** — hanya dipakai pada satu perintah
+  `fetch`, dan seluruh keluaran disensor (`ProcessRunner::redact()`).
+- Setiap eksekusi dicatat pada tabel `maintenance_logs`
+  (`action`, `command`, `status`, `output`, `duration_ms`, `user_id`).
+- Rate limit `maintenance` = 10 permintaan/menit per pengguna.
+- Route berada di grup `superadmin`; Admin mitra & Petugas menerima **403**.
+
+### Berkas
+
+| Berkas | Peran |
+| --- | --- |
+| `App\Http\Controllers\Admin\PlatformMaintenanceController` | halaman + aksi tombol |
+| `App\Http\Requests\Admin\GitHubTokenRequest` | validasi token/repositori/branch |
+| `App\Models\GitHubSetting` | token terenkripsi (singleton) |
+| `App\Models\MaintenanceLog` | riwayat + pewarnaan baris terminal |
+| `App\Services\Maintenance\ArtisanRunner` | pembungkus `Artisan::call()` |
+| `App\Services\Maintenance\ProcessRunner` | pembungkus Symfony Process + sensor token |
+| `App\Services\Maintenance\GitHubPuller` | alur fetch + merge fast-forward |
+| `App\Services\Maintenance\CommandResult` | DTO hasil perintah |
+
+### Aset `public/` ikut di repositori
+
+`public/build` (hasil `npm run build`) **tidak lagi** diabaikan `.gitignore`,
+sehingga aset Web Admin ikut ter-commit. Di hosting cukup `git pull` (tombol
+Pull) tanpa perlu meng-upload isi folder `public` secara terpisah.
+
+
+
 ## Pengujian
 
 ```bash
-php artisan test          # 201 test, 758 assertion (SQLite in-memory)
+php artisan test          # 365 test, 1389 assertion (SQLite in-memory)
 vendor/bin/pint           # format kode
 npm run build             # aset Web Admin
 ```
@@ -849,7 +1315,9 @@ Cakupan:
 | `AuthenticationTest` | login web & API, akun/mitra nonaktif, token Sanctum, logout |
 | `DashboardTest` | render dashboard per peran, permission Spatie |
 | `RouterManagementTest` | password terenkripsi & tidak bocor, nama unik per mitra, isolasi router, tes koneksi sukses/gagal |
-| `CustomerImportTest` | pratinjau menandai duplikat, filter 3 sumber, filter DHCP static, impor hanya baris terpilih, idempoten |
+| `CustomerImportTest` | pratinjau menandai duplikat username, filter 3 sumber, filter DHCP static, impor hanya baris terpilih (nomor internet dibangkitkan), idempoten, isolasi tenant, nomor unik global berprefiks kode mitra |
+| `CustomerNumberingTest` | kode mitra 3 digit & unik, nomor otomatis **acak** & unik per mitra, isi manual 8/11 digit, prefiks mitra lain ditolak, panjang ambigu ditolak, nomor terpakai/terhapus tidak dapat dipakai ulang, generator mengulang saat angka acak bentrok (pelanggan & ledger), nomor dipertahankan saat edit, nomor lama tetap terpesan, endpoint Generate (acak, 8 digit, selalu berbeda), form create/edit, **input form hanya 8 digit** (termasuk `old()` 11 digit) |
+| `Unit\InternetNumberTest` | `format`/`compose`/`isValid`/`codeOf`/`digitsOf`/`pretty`/`digitsOnly`/`inputDigits`, validasi kode mitra |
 | `Billing\InvoiceGenerationTest` | pelanggan mana yang ditagih, nominal, nomor invoice, idempotensi periode |
 | `Billing\InvoiceArrearsTest` | akumulasi tunggakan lintas bulan, **anti hitung ganda**, laporan tunggakan |
 | `Billing\InvoiceScheduleTest` | `due_date` per mitra, clamp akhir bulan, scheduler hanya mitra jatuh tempo, `--force`, `--tenant`, `--dry-run`, overdue, lunas menyeret invoice terserap |
@@ -864,7 +1332,23 @@ Cakupan:
 | `CustomerCascadeDeleteTest` | hapus pelanggan membersihkan tagihan + pembayaran, tidak menyentuh pelanggan lain, force delete permanen, cascade pada hapus massal |
 | `DataTableTest` | slicing per_page, whitelist kolom sort, bulk delete per modul, reversal nominal pembayaran, proteksi klaim ditransfer, menu Pengguna tanpa bulk |
 | `PackageManagementTest` | CRUD paket + harga, unik per mitra, isolasi tenant, hapus massal melepas pelanggan, aksi massal Terapkan Paket, penerapan via form, pencocokan paket saat impor, paket default impor, snapshot harga |
+| `BulkDeletePermanentTest` | bulk delete = hard delete di semua modul (baris hilang dari tabel), hapus satuan tetap soft delete, reversal nominal tetap jalan, nomor internet bisa dipakai ulang |
 | `CsrfExpiredHandlingTest` | redirect balik + pesan, input lama tanpa password, 419 JSON, referer eksternal ditolak, token segar berfungsi, `abort(419)`, halaman 419 mandiri |
+| `PublicPaymentStatusTest` | beranda publik + tombol Masuk, pencarian lunas/belum/`missing`/`not_found`/ambigu, pencocokan nomor tanpa beda huruf besar-kecil, validasi input, akses tanpa login, **PDF asli** (`%PDF-`) dengan header & nama berkas, 403 tanpa tanda tangan, 404 untuk tagihan belum lunas |
+| `WhatsApp\WhatsAppSessionTest` | halaman sesi per mitra, 403 petugas & Super Admin, simpan QR, QR kedaluwarsa, status JSON, gateway macet (405) → status gangguan, putuskan sesi, template & flag notifikasi, pesan uji, isolasi sesi antar mitra |
+| `WhatsApp\WhatsAppNotificationTest` | ucapan lunas setelah pembayaran, dilewati bila sesi mati / flag off / nomor kosong, pengingat manual, revert lunas + arsip pembayaran, render placeholder |
+| `WhatsApp\WhatsAppPlatformSettingTest` | hanya Super Admin, API key terenkripsi & tidak tertimpa saat kosong, peringatan aktivasi tanpa base URL, daftar perangkat semua mitra, base URL dari config, tes koneksi berhasil/gagal, panel Tes Scan QR (minta QR, sanitasi device id, status/QR, diagnostik log, putuskan) |
+| `WhatsApp\HttpWhatsAppGatewayTest` | kontrak Baileys: `GET /qr` (data URL), `?force=true`, QR diambil untuk semua status selain `connected` (regresi QR tak tampil), payload `POST /send`, `POST /disconnect`, `GET /health`, `GET /logs`, pesan error gateway, gateway belum dikonfigurasi |
+| `Unit\WhatsAppPhoneTest` | normalisasi `08xx` / `8xxx` / `+62` ke format internasional tanpa `+`, kode negara kustom, nomor kosong |
+| `Unit\GatewayDiagnosisTest` | klasifikasi log gateway: tanpa sinyal gagal = menunggu, `405` = ditolak WhatsApp, `401` logout, `440` diambil alih, `Init Error`, log kosong |
+| `PlatformMaintenanceTest` | 403 untuk Admin/Petugas, simpan token (terenkripsi, tersamar, tidak bocor), validasi format token & `owner/repo` & branch, token wajib saat pertama & opsional setelahnya, hapus token, tombol migrasi/cache/symlink mencatat keluaran terminal, Pull: gagal tanpa token, sukses (fetch+merge+ringkasan commit), berhenti bila git tidak ada, gagal saat merge tidak fast-forward |
+| `Unit\MaintenanceTerminalTest` | pewarnaan baris terminal (perintah/berhasil/gagal), penggabungan `CommandResult`, penyensoran `github_pat_...` pada keluaran proses, binary tidak ditemukan tidak melempar exception |
+
+Pengujian pemeliharaan memakai `Tests\Support\FakeProcessRunner` — **tidak**
+memanggil `git` sungguhan.
+
+Pengujian WhatsApp memakai `Tests\Support\FakeWhatsAppGateway` — **tidak** ada
+panggilan HTTP ke gateway sungguhan.
 
 Pengujian MikroTik memakai `Tests\Support\FakeMikroTikClient` — **tidak** membuka
 koneksi TCP, sehingga aman dijalankan di CI tanpa perangkat.
@@ -873,9 +1357,10 @@ koneksi TCP, sehingga aman dijalankan di CI tanpa perangkat.
 
 1. **Isolir otomatis**: job harian yang menonaktifkan `/ppp/secret` untuk pelanggan
    `overdue` lebih dari N hari, lalu memulihkannya otomatis setelah lunas.
-2. **Reminder WhatsApp** H-3 jatuh tempo dan konfirmasi pembayaran memakai
-   `customers.whatsapp`.
-3. **Kwitansi PDF** dan cetak massal per periode.
+2. **Reminder WhatsApp otomatis** H-3 jatuh tempo lewat scheduler (pengiriman
+   manual dan notifikasi setelah pembayaran sudah tersedia di Fase 7).
+3. **Cetak massal kwitansi** per periode (template PDF per pelanggan sudah
+   tersedia di Fase 8) dan kirim kwitansi PDF lewat WhatsApp.
 4. **Rekonsiliasi mutasi bank** untuk mencocokkan transfer manual.
 5. **API klaim untuk Flutter**: saat ini klaim hanya tersedia di Web Admin;
    endpoint `/api/claims` dapat ditambahkan mengikuti pola `SettlementService`.

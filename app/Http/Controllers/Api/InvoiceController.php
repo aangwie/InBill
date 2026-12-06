@@ -24,9 +24,11 @@ class InvoiceController extends Controller
         $month = (int) $request->query('month', now()->month);
         $status = (string) $request->query('status', '');
         $search = trim((string) $request->query('search', ''));
+        $customerId = (int) $request->query('customer_id', 0);
 
         $invoices = Invoice::query()
             ->with(['customer', 'tenant'])
+            ->when($customerId > 0, fn (Builder $query) => $query->where('customer_id', $customerId))
             ->when($year >= 2000, fn (Builder $query) => $query->where('period_year', $year))
             ->when($month >= 1 && $month <= 12, fn (Builder $query) => $query->where('period_month', $month))
             ->when(

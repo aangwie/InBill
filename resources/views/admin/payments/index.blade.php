@@ -85,7 +85,7 @@
             <div @if ($canManage)
                      data-datatable-bulk
                      data-action="{{ route('admin.payments.bulk') }}"
-                     data-confirm="Hapus pembayaran yang dipilih? Nominal tagihan akan disesuaikan kembali."
+                     data-confirm="Hapus permanen pembayaran yang dipilih? Nominal tagihan akan disesuaikan kembali."
                  @endif>
 
                 @if ($canManage)

@@ -149,7 +149,7 @@ class PackageManagementTest extends TestCase
             ->delete(route('admin.packages.bulk'), ['ids' => [$package->getKey()]])
             ->assertRedirect();
 
-        $this->assertSoftDeleted('packages', ['id' => $package->getKey()]);
+        $this->assertDatabaseMissing('packages', ['id' => $package->getKey()]);
         $this->assertNull($customer->fresh()->package_id);
         $this->assertEquals(150000, (float) $customer->fresh()->monthly_fee);
     }
@@ -230,7 +230,6 @@ class PackageManagementTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('admin.customers.store'), [
-                'internet_number' => 'paket-01',
                 'name' => 'Pelanggan Paket',
                 'status' => Customer::STATUS_ACTIVE,
                 'mikrotik_service_type' => Customer::SERVICE_PPP,
@@ -240,7 +239,7 @@ class PackageManagementTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
-        $customer = Customer::query()->where('internet_number', 'paket-01')->firstOrFail();
+        $customer = Customer::query()->where('name', 'Pelanggan Paket')->firstOrFail();
 
         $this->assertSame($package->getKey(), $customer->package_id);
         $this->assertSame('Paket 20 Mbps', $customer->package_name);
@@ -271,8 +270,8 @@ class PackageManagementTest extends TestCase
             ])
             ->assertRedirect(route('admin.customers.index'));
 
-        $matched = Customer::query()->forTenant($tenant->getKey())->where('internet_number', 'auto-01')->firstOrFail();
-        $unmatched = Customer::query()->forTenant($tenant->getKey())->where('internet_number', 'auto-02')->firstOrFail();
+        $matched = Customer::query()->forTenant($tenant->getKey())->where('mikrotik_username', 'auto-01')->firstOrFail();
+        $unmatched = Customer::query()->forTenant($tenant->getKey())->where('mikrotik_username', 'auto-02')->firstOrFail();
 
         $this->assertNotNull($matched->package_id);
         $this->assertSame('Paket 10 Mbps', $matched->package_name);

@@ -3,18 +3,24 @@
 namespace Tests\Feature;
 
 // use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
+    use RefreshDatabase;
+
     /**
-     * Halaman root mengarahkan pengunjung ke area Web Admin, lalu ke halaman
-     * login bila belum terautentikasi.
+     * Halaman root adalah halaman publik "Cek Status Pembayaran" (bukan lagi
+     * pengalihan ke area Web Admin), sehingga pengunjung dapat memeriksa
+     * tagihannya tanpa login.
      */
-    public function test_the_application_redirects_root_to_the_admin_area(): void
+    public function test_the_application_serves_the_public_status_page(): void
     {
         $response = $this->get('/');
 
-        $response->assertRedirect('/admin/dashboard');
+        $response->assertOk()
+            ->assertSee('Cek Status Pembayaran')
+            ->assertSee('Masuk');
     }
 }

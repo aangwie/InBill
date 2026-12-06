@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Admin\Concerns\HandlesDataTable;
+use App\Http\Controllers\Admin\Concerns\PurgesRecords;
 use App\Http\Controllers\Admin\Concerns\RequiresTenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\BillingSettingsRequest;
@@ -14,6 +15,7 @@ use App\Services\Billing\ArrearsService;
 use App\Services\Billing\InvoiceGenerator;
 use App\Services\Payments\PaymentException;
 use App\Services\Payments\PaymentService;
+use App\Services\WhatsApp\WhatsAppNotifier;
 use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -23,7 +25,7 @@ use Illuminate\View\View;
 
 class InvoiceController extends Controller
 {
-    use HandlesDataTable, RequiresTenantContext;
+    use HandlesDataTable, PurgesRecords, RequiresTenantContext;
 
     public function index(
         Request $request,
@@ -105,7 +107,8 @@ class InvoiceController extends Controller
     }
 
     /**
-     * Hapus massal tagihan (termasuk tunggakan yang tersimpan sebagai invoice).
+     * Hapus massal tagihan (permanen), termasuk tunggakan yang tersimpan
+     * sebagai invoice.
      *
      * Pembayaran yang menempel pada tagihan ikut dihapus agar tidak ada data
      * pembayaran tanpa tagihan.
@@ -124,15 +127,15 @@ class InvoiceController extends Controller
 
         DB::transaction(function () use ($invoices): void {
             foreach ($invoices as $invoice) {
-                $invoice->payments()->delete();
-                $invoice->delete();
+                $invoice->payments()->forceDelete();
+                $this->purge($invoice);
             }
         });
 
-        return back()->with('status', $invoices->count().' tagihan dihapus beserta pembayaran terkait.');
+        return back()->with('status', $invoices->count().' tagihan dihapus permanen beserta pembayaran terkait.');
     }
 
-    public function show(Invoice $invoice, PaymentService $payments): View
+    public function show(Invoice $invoice, PaymentService $payments, WhatsAppNotifier $whatsapp): View
     {
         $invoice->load(['customer.router', 'tenant', 'carriedFrom', 'carriedInto']);
 
@@ -140,6 +143,8 @@ class InvoiceController extends Controller
             ->with('collector')
             ->orderByDesc('id')
             ->get();
+
+        $whatsappSession = $whatsapp->sessionFor((int) $invoice->tenant_id);
 
         return view('admin.invoices.show', [
             'invoice' => $invoice,
@@ -150,7 +155,63 @@ class InvoiceController extends Controller
             'methods' => [Payment::METHOD_CASH => Payment::METHODS[Payment::METHOD_CASH], Payment::METHOD_TRANSFER => Payment::METHODS[Payment::METHOD_TRANSFER]],
             'gatewayReady' => $payments->gatewayReady(),
             'gatewayProvider' => $payments->providerFor(),
+            'whatsappConnected' => $whatsappSession->isConnected(),
         ]);
+    }
+
+    /**
+     * Batalkan status lunas (salah klik) → kembali belum bayar.
+     *
+     * Pembayaran yang terkait diarsipkan agar laporan kas masuk ikut terkoreksi.
+     */
+    public function revertPaid(Invoice $invoice, WhatsAppNotifier $whatsapp): RedirectResponse
+    {
+        $this->requireTenantContext();
+
+        if (! $invoice->isPaid()) {
+            return back()->withErrors(['invoice' => 'Tagihan ini belum berstatus lunas.']);
+        }
+
+        $invoice->revertToUnpaid();
+
+        // Beri tahu pelanggan bila notifikasi "belum bayar" diaktifkan mitra.
+        $whatsapp->notifyUnpaid($invoice->fresh(), false);
+
+        return back()->with('status', sprintf(
+            'Status tagihan %s (%s) dikembalikan menjadi BELUM BAYAR. Pembayaran terkait diarsipkan.',
+            $invoice->invoice_number,
+            $invoice->periodLabel(),
+        ));
+    }
+
+    /**
+     * Kirim pengingat WhatsApp untuk tagihan yang belum lunas.
+     */
+    public function sendReminder(Invoice $invoice, WhatsAppNotifier $whatsapp): RedirectResponse
+    {
+        $this->requireTenantContext();
+
+        if ($invoice->isPaid()) {
+            return back()->withErrors(['invoice' => 'Tagihan ini sudah lunas, tidak perlu pengingat.']);
+        }
+
+        $session = $whatsapp->sessionFor((int) $invoice->tenant_id);
+
+        if (! $session->isConnected()) {
+            return back()->withErrors([
+                'invoice' => 'WhatsApp mitra belum terhubung. Buka menu WhatsApp lalu scan QR terlebih dahulu.',
+            ]);
+        }
+
+        $sent = $whatsapp->notifyUnpaid($invoice, true);
+
+        if (! $sent) {
+            return back()->withErrors([
+                'invoice' => 'Pengingat gagal dikirim. Pastikan nomor WhatsApp pelanggan terisi dan gateway berjalan.',
+            ]);
+        }
+
+        return back()->with('status', 'Pengingat WhatsApp dikirim ke '.($invoice->customer?->whatsapp ?? 'pelanggan').'.');
     }
 
     /**

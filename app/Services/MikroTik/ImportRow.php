@@ -44,6 +44,10 @@ final class ImportRow
     /**
      * Atribut siap pakai untuk Customer::create().
      *
+     * `internet_number` sengaja tidak diisi: nomor internet dibangkitkan dari
+     * kode mitra + 8 digit urutan. Username RouterOS tetap disimpan pada
+     * `mikrotik_username` agar sinkronisasi perangkat tidak berubah.
+     *
      * @return array<string, mixed>
      */
     public function toCustomerAttributes(int $routerId, int $tenantId): array
@@ -51,7 +55,6 @@ final class ImportRow
         return [
             'tenant_id' => $tenantId,
             'router_id' => $routerId,
-            'internet_number' => $this->internetNumber,
             'name' => $this->name,
             'whatsapp' => $this->whatsapp,
             'package_name' => $this->packageName,

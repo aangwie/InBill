@@ -2,7 +2,10 @@
 
 namespace App\Models;
 
+use App\Exceptions\InternetNumberException;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\Customers\InternetNumberGenerator;
+use App\Support\InternetNumber;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -96,6 +99,39 @@ class Customer extends Model
 
     protected static function booted(): void
     {
+        /*
+         * Nomor internet = kode mitra (3 digit) + 8 digit urutan.
+         *
+         * Bila admin tidak mengisi angka, nomor dibangkitkan otomatis dari
+         * urutan terakhir mitra. Nomor yang sudah pernah terpakai ditolak
+         * (lihat tabel ledger `internet_numbers`).
+         */
+        static::creating(function (self $customer): void {
+            $customer->internet_number = static::issueInternetNumber($customer);
+        });
+
+        static::created(function (self $customer): void {
+            app(InternetNumberGenerator::class)->register(
+                (string) $customer->internet_number,
+                (int) $customer->tenant_id,
+            );
+        });
+
+        /*
+         * Nomor lama tetap tercatat di ledger walaupun pelanggan mengganti
+         * nomornya, sehingga tidak dapat dipakai ulang.
+         */
+        static::updated(function (self $customer): void {
+            if (! $customer->wasChanged('internet_number')) {
+                return;
+            }
+
+            app(InternetNumberGenerator::class)->register(
+                (string) $customer->internet_number,
+                (int) $customer->tenant_id,
+            );
+        });
+
         static::saving(function (self $customer): void {
             $customer->internet_number = trim((string) $customer->internet_number);
 
@@ -152,6 +188,35 @@ class Customer extends Model
                 $force ? $invoice->forceDelete() : $invoice->delete();
             });
         });
+    }
+
+    /**
+     * Terbitkan nomor internet untuk pelanggan baru.
+     *
+     * Kosong → dibangkitkan otomatis. Terisi → harus 8 digit (urutan) atau
+     * 11 digit (lengkap dengan kode mitra) dan belum pernah dipakai.
+     *
+     * @throws InternetNumberException
+     */
+    protected static function issueInternetNumber(self $customer): string
+    {
+        $tenant = Tenant::query()->find($customer->tenant_id);
+
+        if ($tenant === null) {
+            throw InternetNumberException::invalidTenantCode('-');
+        }
+
+        $generator = app(InternetNumberGenerator::class);
+
+        return $generator->resolveOrGenerate($tenant, $customer->internet_number);
+    }
+
+    /**
+     * Nomor internet dalam format tampilan (mis. `001 00000042`).
+     */
+    public function internetNumberLabel(): string
+    {
+        return InternetNumber::pretty($this->internet_number);
     }
 
     /**
